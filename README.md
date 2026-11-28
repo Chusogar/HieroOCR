@@ -1,8 +1,11 @@
 # hieroocr — OCR de jeroglíficos egipcios a MdC
 
 Programa en C con SDL2. Lee un **PDF** o una **imagen** (JPG, PNG, TIFF…) con texto
-jeroglífico impreso en renglones horizontales y escribe la transcripción en
-**Manuel de Codage** (MdC), lista para pegar en JSesh.
+jeroglífico y escribe la transcripción en **Manuel de Codage** (MdC), lista para pegar
+en JSesh. Funciona con páginas de libro impresas y también con **papiros, estelas,
+relieves y fotos de paredes**, en **renglones o en columnas**, y en los **dos sentidos
+de lectura**: lo decide mirando hacia dónde miran los signos (ver
+[Inscripciones](#inscripciones-columnas-y-sentido-de-lectura)).
 
 Funciona en Linux, macOS y Windows y también **en Android** (móvil y tableta), donde
 puede abrir imágenes y PDF del dispositivo o fotografiar la página con la cámara
@@ -46,6 +49,53 @@ hieroocr -g moldenke.pdf                         # interfaz para revisar y ense�
 7. **MdC**: los signos que se solapan en horizontal forman un cuadrado. Dentro del
    cuadrado se apilan con `:` y los que comparten piso se unen con `*`. Los cuadrados
    se separan con `-`, cada renglón acaba en `!` y cada página en `!!`.
+
+## Inscripciones, columnas y sentido de lectura
+
+Si la imagen no parece una página de libro (no salen varios renglones con muchos
+signos), o con `--inscripcion`, se trata como una inscripción:
+
+1. **Umbral local** (Sauvola): el umbral de cada píxel sale de su entorno, así que
+   aguanta sombras, texturas y fondos de color. Se prueban las dos polaridades y se
+   queda la que da signos menos extensos que el fondo y sin el grano de la piedra: así
+   funcionan también los **signos claros sobre piedra oscura**. Si quedan muchas motas,
+   se suaviza la imagen antes.
+2. **Enderezado**: si la foto está torcida (hasta 15°), se gira hasta que los
+   renglones, las columnas y los filetes quedan alineados.
+3. **Filetes**: las rayas largas y finas que separan registros y columnas se detectan,
+   se borran y sirven para cortar la zona en **celdas**.
+4. En cada celda se decide si el texto va en **renglones o en columnas** (por su forma
+   y por los huecos de los perfiles de proyección) y se separan.
+5. Se descartan las bandas que no son texto: las que no tienen el grosor del cuadrado
+   típico de la página (figuras, escenas, ofrendas) y las que tienen pocos signos o
+   casi toda su tinta en piezas demasiado grandes.
+
+**Sentido de lectura**: los signos con cara (personas, animales, pájaros) miran hacia
+el principio del texto. Cada signo se compara con las plantillas tal cual y reflejado;
+si en un renglón o una columna encajan claramente mejor los reflejados, se lee de
+derecha a izquierda, los signos se reconocen reflejados y las columnas se recorren de
+derecha a izquierda. Los renglones con pocos signos con cara siguen a la mayoría de la
+página. El MdC sale siempre en orden de lectura. Una página de Moldenke reflejada en
+espejo da exactamente el mismo MdC que la original.
+
+En columnas, los signos que comparten altura van en el mismo cuadrado (`*`) y cada
+columna acaba en `!`, como un renglón.
+
+Si la imagen tiene más cosas (una diapositiva, una foto con varios bloques), marca la
+**zona** del texto: botón **Zona** en la interfaz, o `--zona X0,Y0,X1,Y1` en la
+terminal. Con `--columnas`, `--renglones` o `--sentido izq-der|der-izq` se fuerza lo que
+haga falta, y lo mismo con los botones **Texto** y **Sentido** de la interfaz.
+
+Lo que se puede esperar: en un papiro o una copia dibujada (signos completos y
+oscuros) los renglones, las columnas y el sentido salen bien y muchos signos también.
+En **relieves y piedra** la segmentación y el sentido suelen salir bien, pero cada
+signo es una silueta incompleta (sombras y brillos del tallado) y el reconocimiento es
+mucho más pobre: el resultado es un borrador para corregir, y conviene usar
+**Aprender** con unos cuantos signos de la misma pieza y **Reclasificar**.
+
+`HIEROOCR_DEPURAR=carpeta` guarda la imagen binarizada con los renglones (azul), las
+columnas (verde) y los de derecha a izquierda (rojo), y explica en la terminal cada
+decisión.
 
 ### Entrenamiento con la lista completa de Gardiner
 
@@ -262,7 +312,13 @@ hieroocr [opciones] entrada.(pdf|jpg|png|...)
   -A           no favorecer los signos frecuentes
   -j PX        radio de unión de trazos (automático)
   -a PX        área mínima de un signo (automática)
-  -R           texto de derecha a izquierda
+  -R           texto de derecha a izquierda (= --sentido der-izq)
+  --sentido S  auto (por defecto), izq-der o der-izq
+  --columnas   el texto va en columnas
+  --renglones  el texto va en renglones horizontales
+  --inscripcion  trata la imagen como inscripción, estela, papiro o pared
+  --pagina     trata la imagen como página de libro impresa
+  --zona X0,Y0,X1,Y1  reconoce sólo ese rectángulo (en píxeles)
   -B           corrige la iluminación desigual (fotos de páginas, sombras)
   --buscar Q   busca en el diccionario y el corpus de OpenGlyph
   --lectura    añade la lectura de cada renglón (OpenGlyph) al MdC
@@ -304,6 +360,9 @@ omiten.
 | Buscador de OpenGlyph | D |
 | Ampliar la selección al signo siguiente | E |
 | Buscar la selección en OpenGlyph | B |
+| Sentido de lectura (auto · → · ←) | botón **Sentido** |
+| Renglones o columnas (auto · renglones · columnas) | botón **Texto** |
+| Reconocer sólo una parte de la imagen | botón **Zona** y arrastrar sobre ella |
 | Salir | Q |
 
 Todas las órdenes tienen también botón: las del documento en la barra superior y las
@@ -314,7 +373,9 @@ El panel inferior muestra la descripción y el valor fonético del signo selecci
 de sus candidatos (por ejemplo `G17 [m]`), sacados de la lista de Wikipedia.
 
 Colores de los recuadros: **verde** = seguro, **ámbar** = dudoso, **rojo** = muy dudoso,
-**azul** = corregido por ti. Las líneas magenta son los subrayados detectados.
+**azul** = corregido por ti. Las líneas magenta son los subrayados detectados. En las
+inscripciones, cada renglón o columna lleva un marco azul claro y una flecha en el
+sentido de lectura, y la zona marcada, un marco naranja.
 
 ## Android
 
@@ -471,8 +532,9 @@ simulador de iPhone con la foto y el PDF de prueba.
 
 ## Limitaciones
 
-- Solo texto en renglones horizontales. Las columnas verticales no están soportadas;
-  `-R` invierte el sentido de lectura.
+- En relieves y piedra el reconocimiento de cada signo es pobre (ver
+  [Inscripciones](#inscripciones-columnas-y-sentido-de-lectura)); en las escenas
+  pueden colarse figuras como si fueran texto.
 - No distingue las cifras y letras latinas de la página (números de línea, marcas
   marginales): salen como signos y se borran con Supr.
 - Los cuadrados complejos (un signo grande junto a una pila de dos pequeños) pueden

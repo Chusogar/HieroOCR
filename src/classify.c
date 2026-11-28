@@ -713,13 +713,90 @@ void classify_glyph(Page *p, int gi, const TemplateSet *ts)
     int w, h;
     if (glyph_mask(p, gi, &mask, &w, &h))
         return;
-    classify_mask(mask, w, h, p->line_h > 0 ? h / p->line_h : -1.0f, ts, &p->g[gi]);
+    classify_mask(mask, w, h, glyph_relh(p, gi), ts, &p->g[gi]);
     free(mask);
 }
 
-void classify_page(Page *p, const TemplateSet *ts)
+/*
+ * Sentido de lectura. Los signos que tienen cara (personas, animales, pájaros,
+ * ojos...) miran hacia el principio del texto: en un texto de izquierda a
+ * derecha miran a la izquierda, como en la fuente. Se clasifica cada signo tal
+ * cual y reflejado; si en un renglón (o una columna) los reflejados encajan
+ * claramente mejor, ese renglón se lee de derecha a izquierda. Los renglones
+ * con poca evidencia (pocos signos con cara) siguen a la mayoría de la página.
+ */
+static float g_dir_maxscore = 0.14f, g_dir_margin = 0.02f;
+
+void classify_page(Page *p, const TemplateSet *ts, int dir)
 {
+    const char *e1 = getenv("HIEROOCR_SENTIDO_MAX"), *e2 = getenv("HIEROOCR_SENTIDO_MARGEN");
+    if (e1) g_dir_maxscore = (float)atof(e1);
+    if (e2) g_dir_margin = (float)atof(e2);
+    if (dir != DIR_AUTO || p->nlines == 0) {
+        for (int l = 0; l < p->nlines; l++)
+            p->lines[l].rtl = dir == DIR_RTL;
+        for (int i = 0; i < p->ng; i++)
+            if (p->g[i].alive)
+                classify_glyph(p, i, ts);
+        page_reorder_lines(p);
+        return;
+    }
+    Glyph *mir = malloc(sizeof(Glyph) * (size_t)(p->ng ? p->ng : 1));
+    int *vp = calloc((size_t)p->nlines, sizeof(int)), *vm = calloc((size_t)p->nlines, sizeof(int));
+    int *nl = calloc((size_t)p->nlines, sizeof(int));
+    for (int i = 0; i < p->ng; i++) {
+        Glyph *g = &p->g[i];
+        if (!g->alive)
+            continue;
+        uint8_t *m;
+        int w, h;
+        mir[i] = *g;
+        float relh = glyph_relh(p, i);
+        if (glyph_mask_mirror(p, i, 0, &m, &w, &h) == 0) {
+            classify_mask(m, w, h, relh, ts, g);
+            free(m);
+        }
+        if (glyph_mask_mirror(p, i, 1, &m, &w, &h) == 0) {
+            classify_mask(m, w, h, relh, ts, &mir[i]);
+            free(m);
+        }
+        /* sólo votan los signos que encajan bien con alguna plantilla (los
+         * restos y las manchas no tienen cara) */
+        float d = g->score - mir[i].score, best = fminf(g->score, mir[i].score);
+        nl[g->line]++;
+        if (best < g_dir_maxscore) {
+            if (d > g_dir_margin)
+                vp[g->line]++;
+            else if (d < -g_dir_margin)
+                vm[g->line]++;
+        }
+    }
+    int tp = 0, tm = 0, tn = 0;
+    for (int l = 0; l < p->nlines; l++) {
+        tp += vp[l];
+        tm += vm[l];
+        tn += nl[l];
+    }
+    /* ¿Hay más signos que encajan mejor reflejados de lo que daría el azar? */
+    int page_rtl = tp - tm >= 3 && (tp - tm) > 2.0f * sqrtf((float)(tp + tm));
+    const char *dbg = getenv("HIEROOCR_DEPURAR");
+    if (dbg)
+        fprintf(stderr, "sentido: página %+d (%d a favor de reflejar, %d en contra, %d signos)\n",
+                tp - tm, tp, tm, tn);
+    for (int l = 0; l < p->nlines; l++) {
+        int diff = vp[l] - vm[l];
+        int own = abs(diff) >= 3 && abs(diff) > 2.0f * sqrtf((float)(vp[l] + vm[l]));
+        p->lines[l].rtl = own ? diff > 0 : page_rtl;
+        if (dbg)
+            fprintf(stderr, "  %s %d: %d signos, +%d -%d -> %s\n", p->lines[l].vertical ? "columna" : "renglón",
+                    l + 1, nl[l], vp[l], vm[l], p->lines[l].rtl ? "der->izq" : "izq->der");
+    }
     for (int i = 0; i < p->ng; i++)
-        if (p->g[i].alive)
-            classify_glyph(p, i, ts);
+        if (p->g[i].alive && p->lines[p->g[i].line].rtl)
+            p->g[i] = mir[i];
+    free(mir);
+    free(vp);
+    free(vm);
+    free(nl);
+    page_reorder_lines(p);
 }

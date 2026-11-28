@@ -5,6 +5,8 @@
 #include "hieroocr.h"
 
 #include <SDL.h>
+#include <SDL_image.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -129,6 +131,48 @@ int app_load_templates(Options *o, TemplateSet *ts, int model_from_search)
     return have_model;
 }
 
+/* HIEROOCR_DEPURAR=carpeta: guarda la imagen binarizada con los renglones (azul),
+ * las columnas (verde), el sentido (rojo: de derecha a izquierda) y los signos. */
+static void debug_dump(const Page *p)
+{
+    const char *dir = getenv("HIEROOCR_DEPURAR");
+    struct stat st;
+    if (!dir || stat(dir, &st) != 0 || !S_ISDIR(st.st_mode) || !p->bin.px)
+        return;
+    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, p->bin.w, p->bin.h, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!s)
+        return;
+    SDL_LockSurface(s);
+    for (int y = 0; y < p->bin.h; y++) {
+        uint32_t *row = (uint32_t *)((uint8_t *)s->pixels + (size_t)y * s->pitch);
+        for (int x = 0; x < p->bin.w; x++) {
+            int l = p->label ? p->label[(size_t)y * p->bin.w + x] : -1;
+            int used = l >= 0 && p->comp_glyph[l] >= 0;
+            uint8_t v = p->bin.px[(size_t)y * p->bin.w + x] ? (used ? 0 : 150) : 255;
+            row[x] = SDL_MapRGBA(s->format, v, v, v, 255);
+        }
+    }
+    SDL_UnlockSurface(s);
+    for (int l = 0; l < p->nlines; l++) {
+        const Line *ln = &p->lines[l];
+        Uint32 c = ln->rtl ? SDL_MapRGBA(s->format, 220, 0, 0, 255)
+                 : ln->vertical ? SDL_MapRGBA(s->format, 0, 160, 0, 255) : SDL_MapRGBA(s->format, 0, 0, 220, 255);
+        SDL_Rect r = {ln->r.x0, ln->r.y0, ln->r.x1 - ln->r.x0 + 1, 2};
+        SDL_FillRect(s, &r, c);
+        r.y = ln->r.y1 - 1;
+        SDL_FillRect(s, &r, c);
+        r = (SDL_Rect){ln->r.x0, ln->r.y0, 2, ln->r.y1 - ln->r.y0 + 1};
+        SDL_FillRect(s, &r, c);
+        r.x = ln->r.x1 - 1;
+        SDL_FillRect(s, &r, c);
+    }
+    const char *base = strrchr(p->path, '/');
+    char out[1200];
+    snprintf(out, sizeof out, "%s/%s-seg.png", dir, base ? base + 1 : p->path);
+    IMG_SavePNG(s, out);
+    SDL_FreeSurface(s);
+}
+
 int process_page(Page *p, const Options *o, const TemplateSet *ts)
 {
     if (p->processed)
@@ -138,14 +182,23 @@ int process_page(Page *p, const Options *o, const TemplateSet *ts)
     if (p->photo || o->flatten)
         gray_flatten(&p->gray);
     page_segment(p, o);
-    classify_page(p, ts);
+    classify_page(p, ts, o->dir);
     if (!o->no_lm && lm_ready()) {
         int ch = lm_rerank_page(p, o, ts);
         if (ch)
             fprintf(stderr, "Página %d: el corpus ha cambiado %d signos\n", p->pageno, ch);
     }
     p->processed = 1;
-    fprintf(stderr, "Página %d: %d renglones, %d signos\n", p->pageno, p->nlines, p->ng);
+    debug_dump(p);
+    int ncol = 0;
+    for (int l = 0; l < p->nlines; l++)
+        ncol += p->lines[l].vertical;
+    if (ncol)
+        fprintf(stderr, "Página %d: %d renglones y %d columnas, %d signos%s\n", p->pageno,
+                p->nlines - ncol, ncol, p->ng, p->nlines && p->lines[0].rtl ? " (de derecha a izquierda)" : "");
+    else
+        fprintf(stderr, "Página %d: %d renglones, %d signos%s\n", p->pageno, p->nlines, p->ng,
+                p->nlines && p->lines[0].rtl ? " (de derecha a izquierda)" : "");
     return 0;
 }
 
@@ -162,6 +215,7 @@ int doc_from_files(Doc *d, char **files, int n, int photo, int numbered)
     for (int i = 0; i < n; i++) {
         snprintf(d->pages[i].path, sizeof d->pages[i].path, "%s", files[i]);
         d->pages[i].photo = photo;
+        d->pages[i].roi = (Rect){0, 0, -1, -1};
         d->pages[i].pageno = numbered ? page_number_from_path(files[i]) : 0;
         if (d->pages[i].pageno <= 0)
             d->pages[i].pageno = i + 1;

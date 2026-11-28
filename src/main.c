@@ -77,7 +77,15 @@ static void usage(const char *prog)
         "               los frecuentes)\n"
         "  -j PX        radio de unión de trazos en píxeles (automático)\n"
         "  -a PX        área mínima de un signo en píxeles (automática)\n"
-        "  -R           el texto se lee de derecha a izquierda\n"
+        "  -R           el texto se lee de derecha a izquierda (como --sentido der-izq)\n"
+        "  --sentido S  auto (por defecto: según hacia dónde miran los signos),\n"
+        "               izq-der o der-izq\n"
+        "  --columnas   el texto va en columnas (se leen de arriba abajo)\n"
+        "  --renglones  el texto va en renglones horizontales\n"
+        "  --inscripcion  trata la imagen como inscripción, estela, papiro o pared\n"
+        "               (umbral local, filetes, renglones y columnas)\n"
+        "  --pagina     trata la imagen como página de libro impresa\n"
+        "  --zona X0,Y0,X1,Y1  reconoce sólo ese rectángulo de la imagen (en píxeles)\n"
         "  -B           corrige la iluminación desigual (fotos de páginas hechas con\n"
         "               el móvil, sombras)\n"
         "  -u           marca los signos dudosos con ++?+s en el MdC\n"
@@ -125,10 +133,17 @@ int main(int argc, char **argv)
         {"buscar", required_argument, NULL, 1003},
         {"lectura", no_argument, NULL, 1004},
         {"sin-corpus", no_argument, NULL, 1005},
+        {"sentido", required_argument, NULL, 1006},
+        {"columnas", no_argument, NULL, 1007},
+        {"renglones", no_argument, NULL, 1008},
+        {"inscripcion", no_argument, NULL, 1009},
+        {"pagina", no_argument, NULL, 1010},
+        {"zona", required_argument, NULL, 1011},
         {"ayuda", no_argument, NULL, 'h'},
         {NULL, 0, NULL, 0}
     };
     const char *search = NULL;
+    Rect zone = {0, 0, -1, -1};
     int c;
     while ((c = getopt_long(argc, argv, "o:gr:p:f:U:t:FAj:a:RBuT:m:L:D:h", longopts, NULL)) != -1) {
         switch (c) {
@@ -143,7 +158,7 @@ int main(int argc, char **argv)
         case 'A': o.all_signs = 1; break;
         case 'j': o.join = atoi(optarg); break;
         case 'a': o.min_area = atoi(optarg); break;
-        case 'R': o.rtl = 1; break;
+        case 'R': o.dir = DIR_RTL; break;
         case 'B': o.flatten = 1; break;
         case 'u': o.mark_uncertain = 1; break;
         case 'T': o.uncertain_thr = (float)atof(optarg); break;
@@ -153,6 +168,23 @@ int main(int argc, char **argv)
         case 1003: search = optarg; break;
         case 1004: o.reading = 1; break;
         case 1005: o.no_lm = 1; break;
+        case 1006:
+            if (strcasecmp(optarg, "auto") == 0) o.dir = DIR_AUTO;
+            else if (strcasecmp(optarg, "izq-der") == 0) o.dir = DIR_LTR;
+            else if (strcasecmp(optarg, "der-izq") == 0) o.dir = DIR_RTL;
+            else { fprintf(stderr, "--sentido: auto, izq-der o der-izq\n"); return 2; }
+            break;
+        case 1007: o.layout = LAYOUT_COLS; break;
+        case 1008: o.layout = LAYOUT_ROWS; break;
+        case 1009: o.kind = KIND_INSC; break;
+        case 1010: o.kind = KIND_PAGE; break;
+        case 1011:
+            if (sscanf(optarg, "%d,%d,%d,%d", &zone.x0, &zone.y0, &zone.x1, &zone.y1) != 4 ||
+                zone.x1 <= zone.x0 || zone.y1 <= zone.y0) {
+                fprintf(stderr, "--zona: X0,Y0,X1,Y1 (esquinas del rectángulo en píxeles)\n");
+                return 2;
+            }
+            break;
         case 'm': o.model = optarg; break;
         case 'L': o.list = optarg; break;
         case 'D': o.dataset = optarg; break;
@@ -240,6 +272,8 @@ int main(int argc, char **argv)
     Doc doc = {0};
     if (input && doc_open(&doc, input, &o) != 0)
         return 1;
+    for (int i = 0; i < doc.np && zone.x1 >= 0; i++)
+        doc.pages[i].roi = zone;
 
     int rc = 0;
     if (o.gui) {
