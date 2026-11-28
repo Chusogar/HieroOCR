@@ -34,7 +34,10 @@ enum {
     A_CAND,                         /* A_CAND + k: candidato k */
     A_HIT = A_CAND + 16,            /* A_HIT + i: resultado i del diccionario */
     A_CHIP = A_HIT + MAXHITS,       /* A_CHIP + k: signo k del renglón */
-    A_WORD = A_CHIP + MAXCHIP       /* A_WORD + k: palabra k del renglón */
+    A_WORD = A_CHIP + MAXCHIP,      /* A_WORD + k: palabra k del renglón */
+    A_PICK = A_WORD + MAXCHIP,      /* A_PICK + i: signo i de la lista de Gardiner */
+    A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
+    A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER
 };
 enum { B_NORMAL, B_PRIMARY, B_ON, B_LABEL };
 
@@ -79,6 +82,8 @@ typedef struct {
     int           chip_g[MAXCHIP], nchip; /* signos de las casillas del renglón */
     int           wseg_s[MAXCHIP], wseg_n[MAXCHIP], nwseg;   /* palabras del renglón (en chip_g) */
     float         pscroll;                /* desplazamiento del panel inferior */
+    int           picker;                 /* lista de Gardiner abierta (dentro de «Escribir código») */
+    int           pick_sec;               /* sección elegida (0: todas) */
     int           panel_full, press_in_panel;
     int           bclip_on;
     SDL_Rect      bclip;                  /* zona visible donde se registran botones */
@@ -411,7 +416,8 @@ static int toolbar(Gui *g, int ww, int draw)
     if (g->mobile)
         b[n++] = (BtnSpec){"Cámara", A_CAMERA, B_PRIMARY};
     if (dict_loaded())
-        b[n++] = (BtnSpec){"Diccionario", g->overlay ? A_DICT_CLOSE : A_DICT, g->overlay ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){"Diccionario", g->overlay && !g->picker ? A_DICT_CLOSE : A_DICT,
+                           g->overlay && !g->picker ? B_ON : B_NORMAL};
     if (has_doc(g)) {
         if (g->doc->np > 1) {
             snprintf(pg, sizeof pg, "Pág. %d (%d/%d)", cur_page(g)->pageno, g->cur + 1, g->doc->np);
@@ -1361,7 +1367,14 @@ static void do_action(Gui *g, int a)
     switch (a) {
     case A_OPEN: platform_pick_file(); break;
     case A_CAMERA: platform_take_photo(); break;
-    case A_DICT: open_search(g, 0); break;
+    case A_DICT:
+        if (g->picker) {   /* desde la lista de Gardiner: se cierra y se cancela la edición */
+            g->picker = 0;
+            g->overlay = 0;
+            finish_edit(g, 0);
+        }
+        open_search(g, 0);
+        break;
     case A_DICT_CLOSE: close_search(g); break;
     case A_DICT_EDIT: g->sedit = 1; SDL_StartTextInput(); break;
     case A_DICT_GO: run_query(g); g->sedit = 0; SDL_StopTextInput(); break;
@@ -1511,6 +1524,26 @@ static void do_action(Gui *g, int a)
     case A_EDIT: start_edit(g); break;
     case A_EDIT_OK: finish_edit(g, 1); break;
     case A_EDIT_CANCEL: finish_edit(g, 0); break;
+    case A_PICK_OPEN:
+        if (g->sel >= 0) {
+            if (!g->editing)
+                start_edit(g);
+            g->picker = 1;
+            g->overlay = 1;
+            g->ov_scroll = 0;
+            if (g->mobile)
+                SDL_StopTextInput();   /* el teclado taparía la lista; se abre al tocar el filtro */
+        }
+        break;
+    case A_PICK_FILTER:
+        SDL_StartTextInput();
+        break;
+    case A_PICK_CLOSE:
+        g->picker = 0;
+        g->overlay = 0;
+        if (g->editing && g->mobile)
+            SDL_StartTextInput();
+        break;
     case A_DELETE:
         if (p && g->sel >= 0) {
             p->g[g->sel].alive = 0;
@@ -1529,7 +1562,21 @@ static void do_action(Gui *g, int a)
         }
         break;
     default:
-        if (a >= A_WORD) {   /* palabra del renglón: se seleccionan sus signos */
+        if (a >= A_PICK_SEC && a < A_PICK_OPEN) {
+            g->pick_sec = a - A_PICK_SEC;
+            g->ov_scroll = 0;
+        } else if (a >= A_PICK && a < A_PICK_SEC) {   /* signo elegido en la lista */
+            const SignInfo *si = sign_at(a - A_PICK);
+            if (si && g->sel >= 0) {
+                char code[CODE_LEN];
+                snprintf(code, sizeof code, "%s", si->code);
+                g->picker = 0;
+                g->overlay = 0;
+                g->buf[0] = 0;
+                finish_edit(g, 0);
+                assign(g, g->sel, code);
+            }
+        } else if (a >= A_WORD) {   /* palabra del renglón: se seleccionan sus signos */
             int k = a - A_WORD;
             if (p && k < g->nwseg) {
                 g->nmsel = 0;
@@ -1564,6 +1611,22 @@ static void handle_key(Gui *g, SDL_Keysym ks)
     measure(g, &ww, &wh);
     float cy = (g->top_h + wh - g->panel_h) / 2.0f;
 
+    if (g->picker) {   /* lista de Gardiner: se escribe en el filtro */
+        size_t n = strlen(g->buf);
+        if (ks.sym == SDLK_ESCAPE || ks.sym == SDLK_AC_BACK)
+            do_action(g, A_PICK_CLOSE);
+        else if (ks.sym == SDLK_BACKSPACE && n)
+            g->buf[n - 1] = 0, g->ov_scroll = 0;
+        else if (ks.sym == SDLK_RETURN || ks.sym == SDLK_KP_ENTER) {
+            g->picker = 0;
+            g->overlay = 0;
+            finish_edit(g, 1);
+        } else if (ks.sym == SDLK_UP)
+            g->ov_scroll -= U(60);
+        else if (ks.sym == SDLK_DOWN)
+            g->ov_scroll += U(60);
+        return;
+    }
     if (g->overlay) {
         size_t n = strlen(g->query);
         if (ks.sym == SDLK_RETURN || ks.sym == SDLK_KP_ENTER) {
@@ -1913,6 +1976,7 @@ static void handle_event(Gui *g, SDL_Event *e)
                 if (isalnum((unsigned char)*c) && n + 1 < CODE_LEN) {
                     g->buf[n] = *c;
                     g->buf[n + 1] = 0;
+                    g->ov_scroll = 0;
                 }
             }
         break;
@@ -2055,15 +2119,19 @@ static void draw_editor(Gui *g, int ww, int y0)
     int pad = U(10), bh = U(40);
     char line[96];
     snprintf(line, sizeof line, "Código Gardiner: %s_", g->buf);
-    SDL_Rect box = {pad, y0 + pad, ww - 2 * pad, line_h(g->ui) + bh + 3 * pad};
+    BtnSpec bm[] = {{"Aceptar", A_EDIT_OK, B_PRIMARY}, {"Lista de Gardiner", A_PICK_OPEN, B_NORMAL},
+                    {"Cancelar", A_EDIT_CANCEL, B_NORMAL}};
+    int fb = flow_buttons(g, 0, 0, ww - 4 * pad, bm, 3, 0);
+    SDL_Rect box = {pad, y0 + pad, ww - 2 * pad, line_h(g->ui) + (fb > bh ? fb : bh) + 3 * pad};
     set_rgb(g, 255, 255, 240);
     SDL_RenderFillRect(g->ren, &box);
     set_rgb(g, 30, 70, 200);
     SDL_RenderDrawRect(g->ren, &box);
     const SDL_Color blue = {30, 70, 200, 255};
     draw_text(g, g->ui, box.x + pad, box.y + pad, line, blue, box.w - 2 * pad);
-    BtnSpec b[] = {{"Aceptar", A_EDIT_OK, B_PRIMARY}, {"Cancelar", A_EDIT_CANCEL, B_NORMAL}};
-    flow_buttons(g, box.x + pad, box.y + 2 * pad + line_h(g->ui), box.w - 2 * pad, b, 2, 1);
+    BtnSpec b[] = {{"Aceptar", A_EDIT_OK, B_PRIMARY}, {"Lista de Gardiner", A_PICK_OPEN, B_NORMAL},
+                   {"Cancelar", A_EDIT_CANCEL, B_NORMAL}};
+    flow_buttons(g, box.x + pad, box.y + 2 * pad + line_h(g->ui), box.w - 2 * pad, b, 3, 1);
 }
 
 /* Fila de jeroglíficos de alto h; devuelve el ancho usado. */
@@ -2102,8 +2170,147 @@ static int draw_signs(Gui *g, int x, int y, int h, const int *ids, int n, int ma
 }
 
 /* Buscador de OpenGlyph: diccionario y corpus. */
+/* Secciones de la lista de Gardiner, en el orden del archivo (A, B, ... Aa). */
+static int pick_sections(char sec[][4], int max)
+{
+    int n = 0;
+    for (int i = 0; i < signs_count(); i++) {
+        const SignInfo *si = sign_at(i);
+        int k = 0;
+        while (k < n && strcmp(sec[k], si->section) != 0)
+            k++;
+        if (k == n && n < max && si->section[0])
+            snprintf(sec[n++], 4, "%s", si->section);
+    }
+    return n;
+}
+
+static int ci_contains(const char *hay, const char *needle)
+{
+    size_t n = strlen(needle);
+    for (const char *h = hay; *h; h++)
+        if (strncasecmp(h, needle, n) == 0)
+            return 1;
+    return 0;
+}
+
+/* ¿Entra el signo en la sección y en el filtro escrito? */
+static int pick_match(Gui *g, const SignInfo *si, const char *sec)
+{
+    if (sec && strcmp(si->section, sec) != 0)
+        return 0;
+    const char *f = g->buf;
+    if (!f[0])
+        return 1;
+    if (strncasecmp(si->code, f, strlen(f)) == 0)
+        return 1;
+    return strlen(f) >= 2 && (ci_contains(si->phon, f) || ci_contains(si->desc, f));
+}
+
+/* La lista completa de Gardiner: secciones, filtro y una rejilla de signos que se tocan. */
+static void draw_picker(Gui *g, int ww, int y0, int y1)
+{
+    const SDL_Color black = {20, 20, 20, 255}, grey = {95, 95, 95, 255}, blue = {30, 70, 200, 255};
+    int pad = U(10), maxw = ww - 2 * pad;
+    SDL_Rect bg = {0, y0, ww, y1 - y0};
+    set_rgb(g, 250, 248, 242);
+    SDL_RenderFillRect(g->ren, &bg);
+    Page *p = cur_page(g);
+    const char *cur = p && g->sel >= 0 ? p->g[g->sel].code : "";
+    char line[200];
+    int y = y0 + pad;
+    snprintf(line, sizeof line, "Lista de Gardiner · signo %d (ahora %s)", g->sel, cur[0] ? cur : "?");
+    y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, 1) + U(4);
+
+    /* filtro: lo que se escribe en «Escribir código» */
+    int qh = line_h(g->ui) + U(14);
+    SDL_Rect qb = {pad, y, maxw, qh};
+    set_rgb(g, 255, 255, 255);
+    SDL_RenderFillRect(g->ren, &qb);
+    set_rgb(g, 30, 70, 200);
+    SDL_RenderDrawRect(g->ren, &qb);
+    if (g->buf[0])
+        snprintf(line, sizeof line, "Filtro: %s_", g->buf);
+    else
+        snprintf(line, sizeof line, "Escribe un código, un valor fonético o parte de la descripción…");
+    draw_text(g, g->ui, qb.x + U(8), qb.y + U(7), line, g->buf[0] ? blue : grey, qb.w - U(16));
+    add_button(g, qb, A_PICK_FILTER);
+    y += qh + U(6);
+
+    char sec[64][4];
+    int ns = pick_sections(sec, 64);
+    BtnSpec b[70];
+    int nb = 0;
+    b[nb++] = (BtnSpec){"Todas", A_PICK_SEC, g->pick_sec == 0 ? B_ON : B_NORMAL};
+    for (int k = 0; k < ns; k++)
+        b[nb++] = (BtnSpec){sec[k], A_PICK_SEC + k + 1, g->pick_sec == k + 1 ? B_ON : B_NORMAL};
+    b[nb++] = (BtnSpec){"Cerrar", A_PICK_CLOSE, B_PRIMARY};
+    y += flow_buttons(g, pad, y, maxw, b, nb, 1) + U(8);
+
+    /* rejilla */
+    const char *only = g->pick_sec > 0 && g->pick_sec <= ns ? sec[g->pick_sec - 1] : NULL;
+    int tw = U(74), th = U(46), lh = line_h(g->small), gap = U(5);
+    int cols = (maxw + gap) / (tw + gap);
+    if (cols < 1)
+        cols = 1;
+    tw = (maxw - (cols - 1) * gap) / cols;
+    int top = y, cellh = th + 2 * lh + U(8);
+    SDL_Rect clip = {0, top, ww, y1 - top};
+    SDL_RenderSetClipRect(g->ren, &clip);
+    g->bclip = clip;
+    g->bclip_on = 1;
+    int k = 0;
+    for (int i = 0; i < signs_count(); i++) {
+        const SignInfo *si = sign_at(i);
+        if (!pick_match(g, si, only))
+            continue;
+        int cx = pad + (k % cols) * (tw + gap), cy = top + (k / cols) * (cellh + gap) - (int)g->ov_scroll;
+        k++;
+        if (cy + cellh < top || cy > y1)
+            continue;
+        SDL_Rect r = {cx, cy, tw, cellh};
+        int now = strcmp(si->code, cur) == 0;
+        if (now) set_rgb(g, 222, 232, 250); else set_rgb(g, 255, 255, 255);
+        SDL_RenderFillRect(g->ren, &r);
+        set_rgb(g, 170, 170, 170);
+        SDL_RenderDrawRect(g->ren, &r);
+        add_button(g, r, A_PICK + i);
+        CacheEntry *h = cached(g, si->code, 'H', black);
+        if (h) {
+            float k1 = (float)th / (h->h ? h->h : 1), k2 = (float)(tw - U(8)) / (h->w ? h->w : 1);
+            float kk = k1 < k2 ? k1 : k2;
+            int hw = (int)(h->w * kk), hh = (int)(h->h * kk);
+            SDL_Rect d = {r.x + (tw - hw) / 2, r.y + U(4) + (th - hh) / 2, hw, hh};
+            SDL_RenderCopy(g->ren, h->t, &h->src, &d);
+        }
+        int w = text_w(g->small, si->code);
+        draw_text(g, g->small, r.x + (w < tw ? (tw - w) / 2 : 2), r.y + U(6) + th, si->code, black, tw - 4);
+        if (si->phon[0]) {
+            char ph[24];
+            snprintf(ph, sizeof ph, "%.23s", si->phon);
+            char *semi = strchr(ph, ';');
+            if (semi) *semi = 0;
+            w = text_w(g->small, ph);
+            draw_text(g, g->small, r.x + (w < tw ? (tw - w) / 2 : 2), r.y + U(6) + th + lh, ph, grey, tw - 4);
+        }
+    }
+    g->bclip_on = 0;
+    SDL_RenderSetClipRect(g->ren, NULL);
+    int total = ((k + cols - 1) / cols) * (cellh + gap);
+    float maxs = (float)(total - (y1 - top) + U(20));
+    if (maxs < 0) maxs = 0;
+    if (g->ov_scroll > maxs) g->ov_scroll = maxs;
+    if (g->ov_scroll < 0) g->ov_scroll = 0;
+    if (k == 0)
+        draw_text(g, g->ui, pad, top + U(10), "Ningún signo coincide con el filtro.", grey, maxw);
+}
+
 static void draw_overlay(Gui *g, int ww, int y0, int y1)
 {
+    if (g->picker) {
+        draw_picker(g, ww, y0, y1);
+        return;
+    }
     const SDL_Color black = {20, 20, 20, 255}, grey = {95, 95, 95, 255}, blue = {30, 70, 200, 255},
                     brown = {120, 60, 10, 255};
     int pad = U(10), maxw = ww - 2 * pad;
@@ -2261,7 +2468,7 @@ static void render(Gui *g, const char *busy)
             SDL_RenderFillRect(g->ren, &sb);
         }
     }
-    if (g->editing)
+    if (g->editing && !g->picker)
         draw_editor(g, ww, y0);
 
     if (busy) {   /* aviso mientras se trabaja (el bucle de eventos está parado) */
@@ -2400,6 +2607,21 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 g->sel = next_glyph(cur_page(g), 0, 1);
                 sel_add(g, next_glyph(cur_page(g), g->sel, 1));
                 do_action(g, A_LAYOUT);
+            }
+            const char *pk = getenv("HIEROOCR_PRUEBA_LISTA");
+            static int lista_hecha;
+            if (pk && !lista_hecha && g->sel >= 0) {
+                lista_hecha = 1;
+                do_action(g, A_PICK_OPEN);
+                snprintf(g->buf, sizeof g->buf, "%s", pk[0] == '-' ? "" : pk);
+            }
+            const char *pe = getenv("HIEROOCR_PRUEBA_LISTA_ELEGIR");
+            static int elegido;
+            if (pe && lista_hecha && !elegido) {
+                elegido = 1;
+                for (int i = 0; i < signs_count(); i++)
+                    if (strcmp(sign_at(i)->code, pe) == 0)
+                        do_action(g, A_PICK + i);
             }
             if (getenv("HIEROOCR_PRUEBA_PALABRAS"))
                 g->words = 1;
