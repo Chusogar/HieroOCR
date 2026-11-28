@@ -361,6 +361,7 @@ omiten.
 | Ampliar la selección al signo siguiente | E |
 | Buscar la selección en OpenGlyph | B |
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
+| Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
 | Ver el renglón por palabras | botón **Palabras** (W) |
 | Copiar el renglón o la selección | **Copiar códigos** (MdC) · **Copiar Unicode** (jeroglíficos) |
 | Corregir el sentido de un solo renglón | botón **>> / <<** junto a «Renglón n / m» |
