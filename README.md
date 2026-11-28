@@ -363,8 +363,8 @@ omiten.
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
 | Ver el renglón por palabras | botón **Palabras** (W) |
 | Copiar el renglón o la selección | **Copiar códigos** (MdC) · **Copiar Unicode** (jeroglíficos) |
-| Corregir el sentido de un solo renglón | botón **→ / ←** junto a «Renglón n / m» |
-| Sentido de lectura (auto · → · ←) | botón **Sentido** |
+| Corregir el sentido de un solo renglón | botón **>> / <<** junto a «Renglón n / m» |
+| Sentido de lectura (auto · >> · <<) | botón **Sentido** |
 | Renglones o columnas (auto · renglones · columnas) | botón **Texto** |
 | Reconocer sólo una parte de la imagen | botón **Zona** y arrastrar sobre ella |
 | Salir | Q |

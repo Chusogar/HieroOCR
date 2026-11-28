@@ -423,8 +423,8 @@ static int toolbar(Gui *g, int ww, int draw)
         int nrtl = 0;
         for (int l = 0; cp && l < cp->nlines; l++)
             nrtl += cp->lines[l].rtl;
-        const char *det = cp && cp->nlines ? (2 * nrtl > cp->nlines ? " (←)" : " (→)") : "";
-        snprintf(sdir, sizeof sdir, "Sentido: %s%s", g->o->dir == DIR_LTR ? "→" : g->o->dir == DIR_RTL ? "←" : "auto",
+        const char *det = cp && cp->nlines ? (2 * nrtl > cp->nlines ? " (<<)" : " (>>)") : "";
+        snprintf(sdir, sizeof sdir, "Sentido: %s%s", g->o->dir == DIR_LTR ? ">>" : g->o->dir == DIR_RTL ? "<<" : "auto",
                  g->o->dir == DIR_AUTO ? det : "");
         b[n++] = (BtnSpec){sdir, A_DIR, g->o->dir != DIR_AUTO ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->o->layout == LAYOUT_ROWS ? "Texto: renglones"
@@ -567,7 +567,7 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
     snprintf(lbl, sizeof lbl, "%s %d / %d", ln->vertical ? "Columna" : "Renglón", L + 1, p->nlines);
     BtnSpec h[] = {
         {"<", A_LINE_PREV, B_NORMAL}, {lbl, A_NONE, B_LABEL}, {">", A_LINE_NEXT, B_NORMAL},
-        {ln->vertical ? (ln->rtl ? "↓ der. a izq." : "↓ izq. a der.") : (ln->rtl ? "←" : "→"), A_LINE_DIR, B_NORMAL},
+        {ln->rtl ? "<<" : ">>", A_LINE_DIR, B_NORMAL},
         {"Palabras", A_WORDS, g->words ? B_ON : B_NORMAL},
     };
     y += flow_buttons(g, x, y, maxw, h, dict_loaded() ? 5 : 4, draw) + U(6);
