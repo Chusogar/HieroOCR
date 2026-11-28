@@ -195,7 +195,7 @@ public class HieroActivity extends SDLActivity {
             i.addCategory(Intent.CATEGORY_OPENABLE);
             i.setType("*/*");
             i.putExtra(Intent.EXTRA_MIME_TYPES,
-                       new String[] { "image/*", "application/pdf", "application/octet-stream" });
+                       new String[] { "image/*", "application/pdf", "text/*", "application/octet-stream" });
             try {
                 self.startActivityForResult(i, REQ_OPEN);
             } catch (ActivityNotFoundException e) {
@@ -294,7 +294,7 @@ public class HieroActivity extends SDLActivity {
         return name == null ? "" : name;
     }
 
-    /** Copia lo elegido y decide qué es: PDF, modelo (.hmod) o imagen. (Hilo de trabajo.) */
+    /** Copia lo elegido y decide qué es: texto MdC, PDF, modelo (.hmod) o imagen. (Hilo de trabajo.) */
     private void importUri(Uri uri) {
         String name = displayName(uri).toLowerCase(Locale.ROOT);
         String mime = getContentResolver().getType(uri);
@@ -308,6 +308,21 @@ public class HieroActivity extends SDLActivity {
                     copy(in, dst);
                 }
                 nativeRequest(K_MODEL, null, "");
+                return;
+            }
+            if (name.endsWith(".mdc") || name.endsWith(".gly") || name.endsWith(".txt") ||
+                (mime != null && mime.startsWith("text/"))) {
+                /* un texto en MdC: se copia con su nombre (con extensión de texto) y se lee */
+                String base = displayName(uri).replaceAll("[^A-Za-z0-9._ -]", "_");
+                if (!(name.endsWith(".mdc") || name.endsWith(".gly") || name.endsWith(".txt")))
+                    base = base + ".mdc";
+                File txt = new File(dir, base);
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null)
+                        throw new IOException("no se puede leer");
+                    copy(in, txt);
+                }
+                nativeRequest(K_DOCUMENT, new String[] { txt.getPath() }, "");
                 return;
             }
             boolean pdf = "application/pdf".equals(mime) || name.endsWith(".pdf");

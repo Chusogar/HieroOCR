@@ -50,6 +50,24 @@ hieroocr -g moldenke.pdf                         # interfaz para revisar y ense�
    cuadrado se apilan con `:` y los que comparten piso se unen con `*`. Los cuadrados
    se separan con `-`, cada renglón acaba en `!` y cada página en `!!`.
 
+## Textos: el corpus de OpenGlyph y archivos MdC
+
+El botón **Textos** abre los **429 textos del corpus de OpenGlyph** (11 374 renglones,
+1117 con traducción), con un buscador por nombre. Cada texto se lee renglón a renglón:
+los signos dibujados, el MdC, la transliteración y la traducción cuando las hay, y con
+**Palabras** la lectura por palabras del diccionario. Tocar signos los pone en una
+barra de búsqueda (el número del renglón lo elige entero) y **Buscar** los busca en el
+diccionario y en el corpus. Al revés también: en los resultados del diccionario, tocar
+un renglón del corpus abre su texto en ese renglón.
+
+También se puede abrir un **texto propio en MdC** (`.mdc`, `.gly` o `.txt`, por ejemplo
+exportado de JSesh): con **Abrir**, arrastrándolo a la ventana, «Abrir con» en el móvil
+o `hieroocr -g texto.mdc`. Se lee igual que los del corpus. El MdC se interpreta con
+tolerancia: códigos Gardiner (`G17`) y fonéticos (`nfr`, `ra`), separadores `- : * &`,
+comentarios `++…+s`, colores `$r $b`, cartuchos `<1 … 2>`, espejos `\`; lo que no se
+reconoce sale como **?**. En la terminal, `hieroocr texto.mdc` escribe cada renglón con
+sus signos y su lectura por palabras.
+
 ## Inscripciones, columnas y sentido de lectura
 
 Si la imagen no parece una página de libro (no salen varios renglones con muchos
@@ -363,6 +381,7 @@ omiten.
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
 | Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
 | Ver el renglón por palabras | botón **Palabras** (W) |
+| Leer un texto del corpus de OpenGlyph o un archivo MdC | botón **Textos** |
 | Copiar el renglón o la selección | **Copiar códigos** (MdC) · **Copiar Unicode** (jeroglíficos) |
 | Corregir el sentido de un solo renglón | botón **>> / <<** junto a «Renglón n / m» |
 | Sentido de lectura (auto · >> · <<) | botón **Sentido** |

@@ -19,6 +19,41 @@
 #include <windows.h>
 #endif
 
+/* Un texto en MdC en la terminal: por renglones, sus signos y su lectura por palabras. */
+static int read_mdc_cli(const char *path)
+{
+    char **lines;
+    int n = mdc_file_lines(path, &lines);
+    if (n < 0) {
+        perror(path);
+        return 1;
+    }
+    for (int i = 0; i < n; i++) {
+        int ids[1024], unk = 0, m = mdc_to_ids(lines[i], ids, 1024, &unk);
+        printf("%d: %s\n", i + 1, lines[i]);
+        if (m > 0) {
+            printf("   signos:");
+            for (int k = 0; k < m; k++)
+                printf(" %s", ids[k] >= 0 ? sign_code(ids[k]) : "?");
+            printf("%s\n", unk ? "   (? = no reconocido)" : "");
+        }
+        if (m > 0 && dict_loaded()) {
+            DictWord w[256];
+            int nw = dict_read(ids, m, w, 256);
+            printf("   lectura:");
+            for (int k = 0; k < nw; k++) {
+                char u[256];
+                translit_unicode(dict_entry(w[k].entry)->tr, u, sizeof u);
+                printf("%s %s", k ? " ·" : "", u);
+            }
+            printf("\n");
+        }
+        free(lines[i]);
+    }
+    free(lines);
+    return 0;
+}
+
 /* --buscar: diccionario y corpus de OpenGlyph en la terminal. */
 static int search_cli(const char *q)
 {
@@ -270,6 +305,14 @@ int main(int argc, char **argv)
     }
 
     Doc doc = {0};
+    if (input && is_text_file(input)) {   /* un texto en MdC: se lee, no se reconoce */
+        if (o.gui) {
+            o.open_text = input;
+            input = NULL;
+        } else {
+            return read_mdc_cli(input);
+        }
+    }
     if (input && doc_open(&doc, input, &o) != 0)
         return 1;
     for (int i = 0; i < doc.np && zone.x1 >= 0; i++)
