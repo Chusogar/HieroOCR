@@ -1,0 +1,78 @@
+name: Binarios
+
+# Compila Windows y Android y deja los binarios en la rama «binarios».
+on:
+  push:
+    branches: [generar-binarios]
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 zip
+      - run: sh windows/compilar.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: windows/HieroOCR-windows-x64.zip
+
+  probar-windows:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+      - shell: pwsh
+        run: |
+          Expand-Archive HieroOCR-windows-x64.zip -DestinationPath prueba
+          $exe = "prueba\HieroOCR\hieroocr.exe"
+          & $exe -o salida.mdc android\pruebas\pagina72.pdf 2> registro.txt
+          Get-Content registro.txt
+          $mdc = Get-Content salida.mdc -Raw
+          if ($mdc.Length -lt 1000) { throw "El MdC es demasiado corto" }
+          & $exe -B -o foto.mdc android\pruebas\foto72.jpg 2>$null
+          if ((Get-Content foto.mdc -Raw).Length -lt 1000) { throw "La foto no se ha reconocido" }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sh android/preparar.sh
+      - working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew --no-daemon assembleRelease
+      - run: cp android/app/build/outputs/apk/release/app-release.apk HieroOCR-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: HieroOCR-android.apk
+
+  publicar:
+    needs: [probar-windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pub
+          merge-multiple: true
+      - run: |
+          cd pub
+          printf 'Binarios de %s (%s)\n' "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" > LEEME.txt
+          ls -la
+          git init -q -b binarios
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Binarios de ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" binarios
