@@ -202,9 +202,14 @@ void platform_pick_file(void)
         panel.canChooseFiles = YES;
         panel.canChooseDirectories = NO;
         panel.allowsMultipleSelection = NO;
-        panel.message = @"Elige una imagen o un PDF con jeroglíficos";
-        if (@available(macOS 11.0, *))
-            panel.allowedContentTypes = @[ UTTypeImage, UTTypePDF ];
+        panel.message = @"Elige una imagen o un PDF con jeroglíficos, o un texto en MdC";
+        if (@available(macOS 11.0, *)) {
+            UTType *mdc = [UTType typeWithFilenameExtension:@"mdc"], *gly = [UTType typeWithFilenameExtension:@"gly"];
+            NSMutableArray *types = [NSMutableArray arrayWithObjects:UTTypeImage, UTTypePDF, UTTypePlainText, nil];
+            if (mdc) [types addObject:mdc];
+            if (gly) [types addObject:gly];
+            panel.allowedContentTypes = types;
+        }
         NSWindow *key = [NSApp keyWindow];
         if ([panel runModal] == NSModalResponseOK && panel.URL) {
             SDL_Event e;
@@ -408,6 +413,19 @@ static void import_file(NSURL *url)
             status(@"No se puede copiar el modelo.");
         return;
     }
+    if ([name hasSuffix:@".mdc"] || [name hasSuffix:@".gly"] || [name hasSuffix:@".txt"]) {
+        /* un texto en MdC: se copia con su nombre y se lee */
+        NSString *dst = [dir stringByAppendingPathComponent:url.lastPathComponent];
+        [fm removeItemAtPath:dst error:nil];
+        BOOL ok = [fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:dst] error:nil];
+        if (scoped)
+            [url stopAccessingSecurityScopedResource];
+        if (ok)
+            push_request(REQ_DOCUMENT, @[ dst ], nil);
+        else
+            status(@"No se puede leer el texto.");
+        return;
+    }
     BOOL pdf = [name hasSuffix:@".pdf"];
     NSString *dst = [dir stringByAppendingPathComponent:pdf ? @"documento.pdf" : @"imagen"];
     [fm removeItemAtPath:dst error:nil];
@@ -479,7 +497,7 @@ static HOPicker *picker;
 static void open_files(void)
 {
     UIDocumentPickerViewController *d = [[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[ UTTypeImage, UTTypePDF, UTTypeData ] asCopy:YES];
+        initForOpeningContentTypes:@[ UTTypeImage, UTTypePDF, UTTypePlainText, UTTypeData ] asCopy:YES];
     d.delegate = picker;
     d.allowsMultipleSelection = NO;
     [top_controller() presentViewController:d animated:YES completion:nil];
@@ -515,7 +533,7 @@ void platform_pick_file(void)
                                                          preferredStyle:UIAlertControllerStyleActionSheet];
     [a addAction:[UIAlertAction actionWithTitle:@"Fototeca" style:UIAlertActionStyleDefault
                                         handler:^(UIAlertAction *x) { (void)x; open_photos(); }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Archivos (imagen, PDF o modelo .hmod)"
+    [a addAction:[UIAlertAction actionWithTitle:@"Archivos (imagen, PDF, texto MdC o modelo .hmod)"
                                           style:UIAlertActionStyleDefault
                                         handler:^(UIAlertAction *x) { (void)x; open_files(); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];

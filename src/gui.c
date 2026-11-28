@@ -37,7 +37,12 @@ enum {
     A_WORD = A_CHIP + MAXCHIP,      /* A_WORD + k: palabra k del renglón */
     A_PICK = A_WORD + MAXCHIP,      /* A_PICK + i: signo i de la lista de Gardiner */
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
-    A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER
+    A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
+    A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
+    A_OPEN_TEXT,
+    A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
+    A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
+    A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
 };
 enum { B_NORMAL, B_PRIMARY, B_ON, B_LABEL };
 
@@ -45,6 +50,13 @@ typedef struct { char key[CODE_LEN + 4]; SDL_Texture *t; int w, h; SDL_Rect src;
 typedef struct { SDL_Rect r; int action; } Button;
 typedef struct { const char *label; int action; int style; } BtnSpec;
 typedef struct { SDL_FingerID id; float x, y; } Finger;
+/* Renglón del lector de textos (corpus de OpenGlyph o archivo MdC). */
+typedef struct {
+    int  *s, n;                 /* signos (-1: no reconocido) */
+    const char *mdc, *tr, *trad;
+    char *own;                  /* MdC leído de un archivo (si no, es del corpus) */
+    int   hc, hw, hwords;       /* alto calculado, para qué ancho y con o sin palabras */
+} RLine;
 
 typedef struct {
     SDL_Window   *win;
@@ -83,6 +95,16 @@ typedef struct {
     int           wseg_s[MAXCHIP], wseg_n[MAXCHIP], nwseg;   /* palabras del renglón (en chip_g) */
     float         pscroll;                /* desplazamiento del panel inferior */
     int           picker;                 /* lista de Gardiner abierta (dentro de «Escribir código») */
+    int           corpus_ui;              /* 1: lista de textos de OpenGlyph, 2: lector de un texto */
+    int           dict_on_top;            /* el diccionario se ha abierto encima de la lista o del lector */
+    char          cfilt[64];
+    int           cedit;
+    int           rtext;                  /* texto del corpus en el lector (-1: un archivo MdC) */
+    char          rtitle[300];
+    RLine        *rl;
+    int           nrl, runk, rwords, rgoto;
+    int           rq_line[MAXSEL], rq_pos[MAXSEL], nrq;   /* signos del lector elegidos para buscar */
+    float         rd_scroll, cl_scroll;
     int           pick_sec;               /* sección elegida (0: todas) */
     int           panel_full, press_in_panel;
     int           bclip_on;
@@ -416,8 +438,12 @@ static int toolbar(Gui *g, int ww, int draw)
     if (g->mobile)
         b[n++] = (BtnSpec){"Cámara", A_CAMERA, B_PRIMARY};
     if (dict_loaded())
-        b[n++] = (BtnSpec){"Diccionario", g->overlay && !g->picker ? A_DICT_CLOSE : A_DICT,
-                           g->overlay && !g->picker ? B_ON : B_NORMAL};
+    {
+        int dict_on = g->overlay && !g->picker && (!g->corpus_ui || g->dict_on_top);
+        b[n++] = (BtnSpec){"Diccionario", dict_on ? A_DICT_CLOSE : A_DICT, dict_on ? B_ON : B_NORMAL};
+        int txt_on = g->corpus_ui && !g->dict_on_top;
+        b[n++] = (BtnSpec){"Textos", txt_on ? A_CORPUS_CLOSE : A_CORPUS, txt_on ? B_ON : B_NORMAL};
+    }
     if (has_doc(g)) {
         if (g->doc->np > 1) {
             snprintf(pg, sizeof pg, "Pág. %d (%d/%d)", cur_page(g)->pageno, g->cur + 1, g->doc->np);
@@ -1191,9 +1217,185 @@ static void open_search(Gui *g, int from_sel)
 
 static void close_search(Gui *g)
 {
+    if (g->dict_on_top) {   /* vuelve a la lista de textos o al lector */
+        g->dict_on_top = 0;
+        g->sedit = 0;
+        SDL_StopTextInput();
+        g->ov_scroll = g->corpus_ui == 2 ? g->rd_scroll : g->cl_scroll;
+        return;
+    }
     g->overlay = 0;
     g->sedit = 0;
     SDL_StopTextInput();
+}
+
+
+/* ---------- textos: corpus de OpenGlyph y archivos MdC ---------- */
+
+static void reader_free(Gui *g)
+{
+    for (int i = 0; i < g->nrl; i++) {
+        if (g->rl[i].own) {
+            free(g->rl[i].own);
+            free(g->rl[i].s);
+        }
+    }
+    free(g->rl);
+    g->rl = NULL;
+    g->nrl = g->nrq = g->runk = 0;
+}
+
+static void corpus_list_open(Gui *g)
+{
+    if (g->picker)
+        return;
+    g->overlay = 1;
+    g->corpus_ui = 1;
+    g->dict_on_top = 0;
+    g->ov_scroll = g->cl_scroll;
+    g->sedit = 0;
+}
+
+static void corpus_close(Gui *g)
+{
+    g->corpus_ui = 0;
+    g->dict_on_top = 0;
+    g->overlay = 0;
+    g->cedit = 0;
+    SDL_StopTextInput();
+}
+
+/* Abre el texto t del corpus; goto_k: renglón al que saltar (-1: el principio). */
+static void reader_open_corpus(Gui *g, int t, int goto_k)
+{
+    reader_free(g);
+    int n = corpus_text_nlines(t);
+    g->rl = calloc((size_t)(n ? n : 1), sizeof(RLine));
+    for (int k = 0; k < n; k++) {
+        const CorpusLine *c = corpus_line(corpus_text_line(t, k));
+        if (!c)
+            continue;
+        RLine *l = &g->rl[g->nrl++];
+        l->s = c->s;
+        l->n = c->n;
+        l->mdc = c->mdc;
+        l->tr = c->tr;
+        l->trad = c->trad;
+    }
+    g->rtext = t;
+    snprintf(g->rtitle, sizeof g->rtitle, "%s", corpus_text_name(t));
+    g->corpus_ui = 2;
+    g->overlay = 1;
+    g->dict_on_top = 0;
+    g->cedit = 0;
+    SDL_StopTextInput();
+    g->ov_scroll = g->rd_scroll = 0;
+    g->rgoto = goto_k;
+}
+
+/* Abre un texto en MdC (JSesh, OpenGlyph, a mano...). */
+static int reader_open_file(Gui *g, const char *path)
+{
+    char **lines;
+    int n = mdc_file_lines(path, &lines);
+    if (n < 0) {
+        snprintf(g->status, sizeof g->status, "No se puede leer %s", path);
+        return -1;
+    }
+    reader_free(g);
+    g->rl = calloc((size_t)(n ? n : 1), sizeof(RLine));
+    int ns = 0;
+    for (int i = 0; i < n; i++) {
+        int tmp[2048], unk = 0, m = mdc_to_ids(lines[i], tmp, 2048, &unk);
+        if (m == 0 && strncmp(lines[i], "++", 2) != 0) {   /* nada que mostrar */
+            free(lines[i]);
+            continue;
+        }
+        RLine *l = &g->rl[g->nrl++];
+        l->own = lines[i];
+        l->mdc = lines[i];
+        l->tr = l->trad = "";
+        l->s = malloc(sizeof(int) * (size_t)(m ? m : 1));
+        memcpy(l->s, tmp, sizeof(int) * (size_t)m);
+        l->n = m;
+        g->runk += unk;
+        ns += m;
+    }
+    free(lines);
+    const char *base = strrchr(path, '/');
+#ifdef _WIN32
+    const char *b2 = strrchr(path, '\\');
+    if (b2 && (!base || b2 > base))
+        base = b2;
+#endif
+    snprintf(g->rtitle, sizeof g->rtitle, "%s", base ? base + 1 : path);
+    g->rtext = -1;
+    g->corpus_ui = 2;
+    g->overlay = 1;
+    g->dict_on_top = 0;
+    g->picker = 0;
+    g->ov_scroll = g->rd_scroll = 0;
+    g->rgoto = -1;
+    snprintf(g->status, sizeof g->status, "%s: %d renglones, %d signos%s.", g->rtitle, g->nrl, ns,
+             g->runk ? " (algunos códigos no se han reconocido: salen como ?)" : "");
+    return 0;
+}
+
+static int rq_has(Gui *g, int line, int pos)
+{
+    for (int i = 0; i < g->nrq; i++)
+        if (g->rq_line[i] == line && g->rq_pos[i] == pos)
+            return 1;
+    return 0;
+}
+
+/* Añade o quita un signo del lector a la búsqueda (en orden de lectura). */
+static void rq_toggle(Gui *g, int line, int pos)
+{
+    for (int i = 0; i < g->nrq; i++)
+        if (g->rq_line[i] == line && g->rq_pos[i] == pos) {
+            for (int j = i + 1; j < g->nrq; j++) {
+                g->rq_line[j - 1] = g->rq_line[j];
+                g->rq_pos[j - 1] = g->rq_pos[j];
+            }
+            g->nrq--;
+            return;
+        }
+    if (g->nrq >= MAXSEL)
+        return;
+    int k = g->nrq++;
+    while (k > 0 && (g->rq_line[k - 1] > line || (g->rq_line[k - 1] == line && g->rq_pos[k - 1] > pos))) {
+        g->rq_line[k] = g->rq_line[k - 1];
+        g->rq_pos[k] = g->rq_pos[k - 1];
+        k--;
+    }
+    g->rq_line[k] = line;
+    g->rq_pos[k] = pos;
+}
+
+static void run_query(Gui *g);
+
+/* Busca en el diccionario los signos elegidos en el lector. */
+static void rq_search(Gui *g)
+{
+    if (g->nrq == 0)
+        return;
+    g->query[0] = 0;
+    for (int i = 0; i < g->nrq; i++) {
+        int id = g->rl[g->rq_line[i]].s[g->rq_pos[i]];
+        const char *c = id >= 0 ? sign_code(id) : "?";
+        if (strlen(g->query) + strlen(c) + 2 < sizeof g->query) {
+            if (i)
+                strcat(g->query, " ");
+            strcat(g->query, c);
+        }
+    }
+    g->rd_scroll = g->ov_scroll;
+    g->ov_scroll = 0;
+    g->dict_on_top = 1;
+    g->q_from_sel = 0;
+    g->sedit = 0;
+    run_query(g);
 }
 
 /* Desplaza la vista para que el signo seleccionado quede a la vista. */
@@ -1367,7 +1569,45 @@ static void do_action(Gui *g, int a)
     switch (a) {
     case A_OPEN: platform_pick_file(); break;
     case A_CAMERA: platform_take_photo(); break;
+    case A_CORPUS:
+        if (g->picker) {
+            g->picker = 0;
+            g->overlay = 0;
+            finish_edit(g, 0);
+        }
+        if (g->corpus_ui && g->dict_on_top)
+            close_search(g);
+        else if (g->corpus_ui == 0)
+            corpus_list_open(g);
+        break;
+    case A_CORPUS_CLOSE: corpus_close(g); break;
+    case A_CFILTER:
+        g->cedit = 1;
+        SDL_StartTextInput();
+        break;
+    case A_READ_BACK:
+        g->rd_scroll = 0;
+        corpus_list_open(g);
+        break;
+    case A_RWORDS: g->rwords = !g->rwords; break;
+    case A_RQ_SEARCH: rq_search(g); break;
+    case A_RQ_BACK: if (g->nrq) g->nrq--; break;
+    case A_RQ_CLEAR: g->nrq = 0; break;
+    case A_OPEN_TEXT: platform_pick_file(); break;
     case A_DICT:
+        if (g->corpus_ui && !g->dict_on_top) {   /* el diccionario, encima de la lista o del lector */
+            if (g->corpus_ui == 2)
+                g->rd_scroll = g->ov_scroll;
+            else
+                g->cl_scroll = g->ov_scroll;
+            g->ov_scroll = 0;
+            g->dict_on_top = 1;
+            g->q_from_sel = 0;
+            g->sedit = 1;
+            SDL_StartTextInput();
+            run_query(g);
+            break;
+        }
         if (g->picker) {   /* desde la lista de Gardiner: se cierra y se cancela la edición */
             g->picker = 0;
             g->overlay = 0;
@@ -1562,6 +1802,27 @@ static void do_action(Gui *g, int a)
         }
         break;
     default:
+        if (a >= A_RSIGN) {   /* signo del lector: a la búsqueda */
+            int i = (a - A_RSIGN) / 1024, k = (a - A_RSIGN) % 1024;
+            if (i < g->nrl && k < g->rl[i].n && g->rl[i].s[k] >= 0)
+                rq_toggle(g, i, k);
+            break;
+        }
+        if (a >= A_RLINE) {   /* número de renglón: el renglón entero */
+            int i = a - A_RLINE;
+            if (i < g->nrl) {
+                g->nrq = 0;
+                for (int k = 0; k < g->rl[i].n && g->nrq < MAXSEL; k++)
+                    if (g->rl[i].s[k] >= 0)
+                        rq_toggle(g, i, k);
+            }
+            break;
+        }
+        if (a >= A_CTEXT) {
+            g->cl_scroll = g->ov_scroll;
+            reader_open_corpus(g, a - A_CTEXT, -1);
+            break;
+        }
         if (a >= A_PICK_SEC && a < A_PICK_OPEN) {
             g->pick_sec = a - A_PICK_SEC;
             g->ov_scroll = 0;
@@ -1595,7 +1856,18 @@ static void do_action(Gui *g, int a)
                 ensure_visible(g);
             }
         } else if (a >= A_HIT) {
-            apply_hit(g, a - A_HIT);
+            int i = a - A_HIT;
+            if (i < g->nhits && g->hits[i].kind == 1) {   /* renglón del corpus: se abre el texto */
+                const CorpusLine *c = corpus_line(g->hits[i].idx);
+                int t = c->text, k = 0, n = corpus_text_nlines(t);
+                while (k < n && corpus_text_line(t, k) != g->hits[i].idx)
+                    k++;
+                g->sedit = 0;
+                SDL_StopTextInput();
+                reader_open_corpus(g, t, k < n ? k : -1);
+            } else {
+                apply_hit(g, i);
+            }
         } else if (a >= A_CAND && a < A_CAND + NCAND && p && g->sel >= 0) {
             int k = a - A_CAND;
             if (k < p->g[g->sel].ncand)
@@ -1625,6 +1897,28 @@ static void handle_key(Gui *g, SDL_Keysym ks)
             g->ov_scroll -= U(60);
         else if (ks.sym == SDLK_DOWN)
             g->ov_scroll += U(60);
+        return;
+    }
+    if (g->corpus_ui && !g->dict_on_top) {   /* lista de textos o lector */
+        size_t n = strlen(g->cfilt);
+        if (ks.sym == SDLK_ESCAPE || ks.sym == SDLK_AC_BACK) {
+            if (g->cedit && g->mobile) { g->cedit = 0; SDL_StopTextInput(); }
+            else if (g->corpus_ui == 2 && g->rtext >= 0) do_action(g, A_READ_BACK);
+            else corpus_close(g);
+        } else if (g->corpus_ui == 1 && g->cedit && ks.sym == SDLK_BACKSPACE && n) {
+            while (n > 0 && ((unsigned char)g->cfilt[n - 1] & 0xC0) == 0x80)
+                n--;
+            g->cfilt[n ? n - 1 : 0] = 0;
+            g->ov_scroll = 0;
+        } else if (ks.sym == SDLK_UP) {
+            g->ov_scroll -= U(60);
+        } else if (ks.sym == SDLK_DOWN) {
+            g->ov_scroll += U(60);
+        } else if (ks.sym == SDLK_PAGEUP) {
+            g->ov_scroll -= U(400);
+        } else if (ks.sym == SDLK_PAGEDOWN) {
+            g->ov_scroll += U(400);
+        }
         return;
     }
     if (g->overlay) {
@@ -1710,6 +2004,10 @@ static void handle_request(Gui *g, Request *r)
     case REQ_DOCUMENT:
     case REQ_PHOTO: {
         Doc nd;
+        if (r->kind == REQ_DOCUMENT && r->n == 1 && is_text_file(r->files[0])) {
+            reader_open_file(g, r->files[0]);
+            break;
+        }
         int numbered = r->kind == REQ_DOCUMENT && r->n > 0 && strstr(r->files[0], "/p-") != NULL;
         if (doc_from_files(&nd, r->files, r->n, r->kind == REQ_PHOTO, numbered) == 0)
             replace_doc(g, &nd);
@@ -1820,7 +2118,9 @@ static void handle_event(Gui *g, SDL_Event *e)
         char msg[160];
         snprintf(msg, sizeof msg, "Abriendo %s...", e->drop.file);
         render(g, msg);
-        if (doc_open(&nd, e->drop.file, g->o) == 0)
+        if (is_text_file(e->drop.file))
+            reader_open_file(g, e->drop.file);
+        else if (doc_open(&nd, e->drop.file, g->o) == 0)
             replace_doc(g, &nd);
         else
             snprintf(g->status, sizeof g->status, "No se puede abrir %s", e->drop.file);
@@ -1964,7 +2264,13 @@ static void handle_event(Gui *g, SDL_Event *e)
         }
         break;
     case SDL_TEXTINPUT:
-        if (g->overlay && g->sedit) {
+        if (g->corpus_ui == 1 && !g->dict_on_top && g->cedit) {
+            size_t n = strlen(g->cfilt), l = strlen(e->text.text);
+            if (n + l + 1 < sizeof g->cfilt) {
+                memcpy(g->cfilt + n, e->text.text, l + 1);
+                g->ov_scroll = 0;
+            }
+        } else if (g->overlay && g->sedit) {
             size_t n = strlen(g->query), l = strlen(e->text.text);
             if (n + l + 1 < sizeof g->query) {
                 memcpy(g->query + n, e->text.text, l + 1);
@@ -2111,6 +2417,13 @@ static void draw_empty(Gui *g, int ww, int y0, int y1)
             draw_button(g, r2, "Hacer una foto", B_PRIMARY);
             add_button(g, r2, A_CAMERA);
         }
+        y = r2.y + (g->mobile ? bh + U(14) : 0);
+    }
+    if (dict_loaded()) {   /* leer un texto del corpus o un archivo MdC */
+        int bw = ww - U(80) < U(360) ? ww - U(80) : U(360), bh = U(52);
+        SDL_Rect r3 = {(ww - bw) / 2, y, bw, bh};
+        draw_button(g, r3, "Textos de OpenGlyph y MdC", B_NORMAL);
+        add_button(g, r3, A_CORPUS);
     }
 }
 
@@ -2305,10 +2618,279 @@ static void draw_picker(Gui *g, int ww, int y0, int y1)
         draw_text(g, g->ui, pad, top + U(10), "Ningún signo coincide con el filtro.", grey, maxw);
 }
 
+
+/* Lista de los textos del corpus de OpenGlyph. */
+static void draw_corpus_list(Gui *g, int ww, int y0, int y1)
+{
+    const SDL_Color black = {20, 20, 20, 255}, grey = {95, 95, 95, 255}, blue = {30, 70, 200, 255};
+    int pad = U(10), maxw = ww - 2 * pad;
+    SDL_Rect bg = {0, y0, ww, y1 - y0};
+    set_rgb(g, 250, 248, 242);
+    SDL_RenderFillRect(g->ren, &bg);
+    static int *ntrad, nt_done;
+    int nt = corpus_text_count();
+    if (!nt_done) {   /* renglones con traducción de cada texto (una vez) */
+        nt_done = 1;
+        ntrad = calloc((size_t)(nt ? nt : 1), sizeof(int));
+        for (int i = 0; i < corpus_count(); i++) {
+            const CorpusLine *c = corpus_line(i);
+            if (c->text >= 0 && c->text < nt && c->trad[0])
+                ntrad[c->text]++;
+        }
+    }
+    char line[300];
+    int y = y0 + pad;
+    snprintf(line, sizeof line, "Textos del corpus de OpenGlyph · %d textos, %d renglones", nt, corpus_count());
+    y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, 1) + U(4);
+    int qh = line_h(g->ui) + U(14);
+    SDL_Rect qb = {pad, y, maxw, qh};
+    set_rgb(g, 255, 255, 255);
+    SDL_RenderFillRect(g->ren, &qb);
+    set_rgb(g, g->cedit ? 30 : 150, g->cedit ? 70 : 150, g->cedit ? 200 : 150);
+    SDL_RenderDrawRect(g->ren, &qb);
+    if (g->cfilt[0] || g->cedit)
+        snprintf(line, sizeof line, "Buscar texto: %s%s", g->cfilt, g->cedit ? "_" : "");
+    else
+        snprintf(line, sizeof line, "Toca aquí para buscar un texto por su nombre…");
+    draw_text(g, g->ui, qb.x + U(8), qb.y + U(7), line, g->cfilt[0] || g->cedit ? blue : grey, qb.w - U(16));
+    add_button(g, qb, A_CFILTER);
+    y += qh + U(6);
+    BtnSpec b[] = {{"Abrir un archivo MdC", A_OPEN_TEXT, B_PRIMARY}, {"Cerrar", A_CORPUS_CLOSE, B_NORMAL}};
+    y += flow_buttons(g, pad, y, maxw, g->can_open ? b : b + 1, g->can_open ? 2 : 1, 1) + U(4);
+    if (!g->can_open)
+        y += draw_wrapped(g, g->small, pad, y, "Para leer un texto tuyo en MdC (.mdc, .gly o .txt), arrástralo a "
+                          "esta ventana o pásalo como argumento.", grey, maxw, 2, 1) + U(4);
+    set_rgb(g, 190, 190, 190);
+    SDL_RenderDrawLine(g->ren, 0, y, ww, y);
+    int top = y + 1, rh = line_h(g->ui) + line_h(g->small) + U(12), k = 0;
+    SDL_Rect clip = {0, top, ww, y1 - top};
+    SDL_RenderSetClipRect(g->ren, &clip);
+    g->bclip = clip;
+    g->bclip_on = 1;
+    for (int t = 0; t < nt; t++) {
+        const char *name = corpus_text_name(t);
+        int nl = corpus_text_nlines(t);
+        if (nl == 0 || (g->cfilt[0] && !ci_contains(name, g->cfilt)))
+            continue;
+        int yy = top + U(4) + k * rh - (int)g->ov_scroll;
+        k++;
+        if (yy + rh < top || yy > y1)
+            continue;
+        SDL_Rect r = {pad, yy, maxw, rh - U(4)};
+        set_rgb(g, 255, 255, 255);
+        SDL_RenderFillRect(g->ren, &r);
+        set_rgb(g, 215, 212, 204);
+        SDL_RenderDrawRect(g->ren, &r);
+        add_button(g, r, A_CTEXT + t);
+        draw_text(g, g->ui, r.x + U(8), r.y + U(4), name, black, r.w - U(16));
+        snprintf(line, sizeof line, "%d renglones%s", nl, "");
+        if (ntrad && ntrad[t])
+            snprintf(line, sizeof line, "%d renglones · %d con traducción", nl, ntrad[t]);
+        draw_text(g, g->small, r.x + U(8), r.y + U(4) + line_h(g->ui), line, grey, r.w - U(16));
+    }
+    g->bclip_on = 0;
+    SDL_RenderSetClipRect(g->ren, NULL);
+    float maxs = (float)(k * rh - (y1 - top) + U(20));
+    if (maxs < 0) maxs = 0;
+    if (g->ov_scroll > maxs) g->ov_scroll = maxs;
+    if (g->ov_scroll < 0) g->ov_scroll = 0;
+    if (k == 0)
+        draw_text(g, g->ui, pad, top + U(10), "Ningún texto coincide.", grey, maxw);
+}
+
+/* Un renglón del lector; devuelve su alto. */
+static int reader_line(Gui *g, int i, int x, int y, int maxw, int draw)
+{
+    RLine *l = &g->rl[i];
+    if (!draw && l->hc > 0 && l->hw == maxw && l->hwords == g->rwords)
+        return l->hc;
+    const SDL_Color black = {20, 20, 20, 255}, grey = {110, 110, 110, 255}, blue = {30, 70, 200, 255},
+                    brown = {120, 60, 10, 255};
+    int numw = U(46), sh = U(38), gap = U(4), yy = y + U(6);
+    char num[16];
+    snprintf(num, sizeof num, "%d", i + 1);
+    int x0 = x + numw, cx = x0, rows = 1;
+    for (int k = 0; k < l->n; k++) {
+        int id = l->s[k], w;
+        CacheEntry *e = id >= 0 ? cached(g, sign_code(id), 'H', black) : NULL;
+        int hh = sh;
+        if (e) {
+            float kk = (float)sh / (e->h > 0 ? e->h : 1);
+            if (e->w * kk > 1.6f * sh)
+                kk = 1.6f * sh / e->w;
+            w = (int)(e->w * kk);
+            hh = (int)(e->h * kk);
+        } else {
+            w = text_w(g->ui, "?") + U(6);
+        }
+        if (cx > x0 && cx + w > x + maxw) {
+            cx = x0;
+            yy += sh + gap;
+            rows++;
+        }
+        if (draw) {
+            SDL_Rect cell = {cx - 1, yy - 1, w + 2, sh + 2};
+            if (rq_has(g, i, k)) {
+                set_rgb(g, 200, 220, 255);
+                SDL_RenderFillRect(g->ren, &cell);
+            }
+            if (e) {
+                SDL_Rect d = {cx, yy + (sh - hh), w, hh};
+                SDL_RenderCopy(g->ren, e->t, &e->src, &d);
+            } else {
+                draw_text(g, g->ui, cx + U(3), yy + (sh - line_h(g->ui)) / 2, "?", (SDL_Color){200, 30, 30, 255}, 0);
+            }
+            if (k < 1024)
+                add_button(g, cell, A_RSIGN + i * 1024 + k);
+        }
+        cx += w + gap;
+    }
+    if (draw) {
+        SDL_Rect nr = {x, y + U(6), numw - U(8), sh};
+        draw_button(g, nr, num, B_LABEL);
+        add_button(g, nr, A_RLINE + i);
+    }
+    yy += (l->n ? sh : 0) + U(4);
+    int tw = maxw - numw;
+    if (g->rwords && dict_loaded() && l->n > 0) {
+        DictWord w[256];
+        int nw = dict_read(l->s, l->n, w, 256);
+        char txt[1200] = "";
+        for (int k = 0; k < nw && strlen(txt) < 1000; k++) {
+            char u[256];
+            translit_unicode(dict_entry(w[k].entry)->tr, u, sizeof u);
+            strcat(txt, k ? " · " : "Palabras: ");
+            strncat(txt, u, sizeof txt - strlen(txt) - 1);
+        }
+        if (txt[0])
+            yy += draw_wrapped(g, g->small, x0, yy, txt, brown, tw, 3, draw) + U(2);
+    }
+    if (l->mdc && l->mdc[0])
+        yy += draw_wrapped(g, g->small, x0, yy, l->mdc, grey, tw, 3, draw) + U(2);
+    if (l->tr && l->tr[0]) {
+        char u[1200];
+        translit_unicode(l->tr, u, sizeof u);
+        yy += draw_wrapped(g, g->ui, x0, yy, u, blue, tw, 3, draw) + U(2);
+    }
+    if (l->trad && l->trad[0])
+        yy += draw_wrapped(g, g->small, x0, yy, l->trad, black, tw, 6, draw) + U(2);
+    int h = yy - y + U(8);
+    if (h < sh + U(16))   /* que el número del renglón no se monte en el siguiente */
+        h = sh + U(16);
+    (void)rows;
+    if (!draw) {
+        l->hc = h;
+        l->hw = maxw;
+        l->hwords = g->rwords;
+    }
+    return h;
+}
+
+/* Lector de un texto: renglón a renglón, con los signos que se tocan para buscarlos. */
+static void draw_reader(Gui *g, int ww, int y0, int y1)
+{
+    const SDL_Color black = {20, 20, 20, 255}, grey = {95, 95, 95, 255};
+    int pad = U(10), maxw = ww - 2 * pad;
+    SDL_Rect bg = {0, y0, ww, y1 - y0};
+    set_rgb(g, 250, 248, 242);
+    SDL_RenderFillRect(g->ren, &bg);
+    char line[400];
+    int y = y0 + pad;
+    y += draw_wrapped(g, g->ui, pad, y, g->rtitle, black, maxw, 2, 1) + U(2);
+    if (g->rtext >= 0)
+        snprintf(line, sizeof line, "Corpus de OpenGlyph · %d renglones", g->nrl);
+    else
+        snprintf(line, sizeof line, "Texto en MdC · %d renglones%s", g->nrl,
+                 g->runk ? " · los códigos que no se reconocen salen como ?" : "");
+    y += draw_wrapped(g, g->small, pad, y, line, grey, maxw, 2, 1) + U(4);
+    BtnSpec b[4];
+    int nb = 0;
+    if (g->rtext >= 0)
+        b[nb++] = (BtnSpec){"< Textos", A_READ_BACK, B_NORMAL};
+    if (dict_loaded())
+        b[nb++] = (BtnSpec){"Palabras", A_RWORDS, g->rwords ? B_ON : B_NORMAL};
+    b[nb++] = (BtnSpec){"Cerrar", A_CORPUS_CLOSE, B_NORMAL};
+    y += flow_buttons(g, pad, y, maxw, b, nb, 1) + U(6);
+
+    /* barra de búsqueda con los signos elegidos */
+    if (g->nrq > 0) {
+        int ids[MAXSEL], bh = U(44);
+        for (int i = 0; i < g->nrq; i++)
+            ids[i] = g->rl[g->rq_line[i]].s[g->rq_pos[i]];
+        SDL_Rect box = {pad, y, maxw, bh};
+        set_rgb(g, 255, 255, 255);
+        SDL_RenderFillRect(g->ren, &box);
+        set_rgb(g, 120, 140, 190);
+        SDL_RenderDrawRect(g->ren, &box);
+        char codes[MAXSEL * (CODE_LEN + 1)] = "";
+        for (int i = 0; i < g->nrq; i++) {
+            strcat(codes, i ? " " : "");
+            strcat(codes, sign_code(ids[i]));
+        }
+        int w = draw_signs(g, box.x + U(8), box.y + U(6), bh - U(12), ids, g->nrq, maxw / 2, 1);
+        draw_text(g, g->small, box.x + U(18) + w, box.y + (bh - line_h(g->small)) / 2, codes, grey,
+                  maxw - w - U(26));
+        y += bh + U(6);
+        char lbl[48];
+        snprintf(lbl, sizeof lbl, g->nrq > 1 ? "Buscar %d signos" : "Buscar en el diccionario", g->nrq);
+        BtnSpec q[] = {{lbl, A_RQ_SEARCH, B_PRIMARY}, {"Quitar el último", A_RQ_BACK, B_NORMAL},
+                       {"Limpiar", A_RQ_CLEAR, B_NORMAL}};
+        y += flow_buttons(g, pad, y, maxw, q, dict_loaded() ? 3 : 2, 1) + U(6);
+    } else {
+        y += draw_wrapped(g, g->small, pad, y,
+                          "Toca signos para buscarlos en el diccionario, o el número de un renglón para "
+                          "elegirlo entero.", grey, maxw, 2, 1) + U(6);
+    }
+    set_rgb(g, 190, 190, 190);
+    SDL_RenderDrawLine(g->ren, 0, y, ww, y);
+    int top = y + 1;
+
+    /* alturas (guardadas) para desplazarse y saltar a un renglón */
+    int total = 0, goto_y = -1;
+    for (int i = 0; i < g->nrl; i++) {
+        if (i == g->rgoto)
+            goto_y = total;
+        total += reader_line(g, i, pad, 0, maxw, 0);
+    }
+    if (goto_y >= 0) {
+        g->ov_scroll = (float)goto_y;
+        g->rgoto = -1;
+    }
+    float maxs = (float)(total - (y1 - top) + U(20));
+    if (maxs < 0) maxs = 0;
+    if (g->ov_scroll > maxs) g->ov_scroll = maxs;
+    if (g->ov_scroll < 0) g->ov_scroll = 0;
+    SDL_Rect clip = {0, top, ww, y1 - top};
+    SDL_RenderSetClipRect(g->ren, &clip);
+    g->bclip = clip;
+    g->bclip_on = 1;
+    int yy = top - (int)g->ov_scroll;
+    for (int i = 0; i < g->nrl && yy < y1; i++) {
+        int h = g->rl[i].hc;
+        if (yy + h > top) {
+            reader_line(g, i, pad, yy, maxw, 1);
+            set_rgb(g, 225, 222, 214);
+            SDL_RenderDrawLine(g->ren, pad, yy + h - U(3), ww - pad, yy + h - U(3));
+        }
+        yy += h;
+    }
+    g->bclip_on = 0;
+    SDL_RenderSetClipRect(g->ren, NULL);
+    if (g->nrl == 0)
+        draw_text(g, g->ui, pad, top + U(10), "El texto está vacío.", grey, maxw);
+}
+
 static void draw_overlay(Gui *g, int ww, int y0, int y1)
 {
     if (g->picker) {
         draw_picker(g, ww, y0, y1);
+        return;
+    }
+    if (g->corpus_ui && !g->dict_on_top) {
+        if (g->corpus_ui == 1)
+            draw_corpus_list(g, ww, y0, y1);
+        else
+            draw_reader(g, ww, y0, y1);
         return;
     }
     const SDL_Color black = {20, 20, 20, 255}, grey = {95, 95, 95, 255}, blue = {30, 70, 200, 255},
@@ -2419,6 +3001,11 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
                 }
                 if (c->trad[0])
                     yy += draw_wrapped(g, g->small, pad + U(6), yy, c->trad, black, maxw - U(6), 2, vis);
+                if (pass) {   /* tocar el renglón abre el texto */
+                    SDL_Rect r = {0, y_start - U(3), ww, yy - y_start + U(6)};
+                    if (r.y + r.h > top && r.y < y1)
+                        add_button(g, r, A_HIT + i);
+                }
             }
             yy += U(10);
             if (vis) {
@@ -2555,6 +3142,8 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
 
     if (has_doc(g) && load_page(g, 0) != 0)
         fprintf(stderr, "No se puede cargar la primera página.\n");
+    if (o->open_text)   /* hieroocr -g texto.mdc */
+        reader_open_file(g, o->open_text);
 
     while (g->running) {
         SDL_Event e;
@@ -2574,6 +3163,30 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 g->scale = (float)atof(z);
                 g->offx = U(20) - s0->r.x0 * g->scale;
                 g->offy = g->top_h + U(40) - s0->r.y0 * g->scale;
+            }
+        }
+        if (o->screenshot) {   /* modo de prueba de los textos: lista, lector y búsqueda */
+            static int textos_hecho;
+            const char *tl = getenv("HIEROOCR_PRUEBA_TEXTOS"), *tt = getenv("HIEROOCR_PRUEBA_TEXTO");
+            const char *tq = getenv("HIEROOCR_PRUEBA_TEXTO_BUSCAR");
+            if (!textos_hecho && (tl || tt || tq || o->open_text)) {
+                textos_hecho = 1;
+                if (tl) {
+                    corpus_list_open(g);
+                    snprintf(g->cfilt, sizeof g->cfilt, "%s", tl[0] == '-' ? "" : tl);
+                }
+                if (tt)
+                    reader_open_corpus(g, atoi(tt), -1);
+                if (getenv("HIEROOCR_PRUEBA_PALABRAS"))
+                    g->rwords = 1;
+                if (tq && g->nrl > 0) {   /* «L,K,N»: N signos del renglón L desde el K */
+                    int L = 0, K = 0, N = 2;
+                    sscanf(tq, "%d,%d,%d", &L, &K, &N);
+                    for (int k = K; k < K + N && L < g->nrl && k < g->rl[L].n; k++)
+                        rq_toggle(g, L, k);
+                    if (getenv("HIEROOCR_PRUEBA_TEXTO_DICC"))
+                        rq_search(g);
+                }
             }
         }
         if (o->screenshot) {   /* modo de prueba del buscador y de la selección múltiple */
