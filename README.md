@@ -360,6 +360,10 @@ omiten.
 | Buscador de OpenGlyph | D |
 | Ampliar la selección al signo siguiente | E |
 | Buscar la selección en OpenGlyph | B |
+| Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
+| Ver el renglón por palabras | botón **Palabras** (W) |
+| Copiar el renglón o la selección | **Copiar códigos** (MdC) · **Copiar Unicode** (jeroglíficos) |
+| Corregir el sentido de un solo renglón | botón **→ / ←** junto a «Renglón n / m» |
 | Sentido de lectura (auto · → · ←) | botón **Sentido** |
 | Renglones o columnas (auto · renglones · columnas) | botón **Texto** |
 | Reconocer sólo una parte de la imagen | botón **Zona** y arrastrar sobre ella |
@@ -371,6 +375,16 @@ del signo seleccionado bajo los candidatos, que se aceptan haciendo clic en su c
 
 El panel inferior muestra la descripción y el valor fonético del signo seleccionado y
 de sus candidatos (por ejemplo `G17 [m]`), sacados de la lista de Wikipedia.
+
+Como en hieroglyphs.ai, bajo el signo hay una **barra de búsqueda** con los signos
+seleccionados dibujados: **Buscar** abre el diccionario y el corpus de OpenGlyph con esa
+secuencia, y tocar una palabra de los resultados la aplica a los signos. Con **Varios**,
+cada toque añade o quita un signo (o se arrastra un rectángulo sobre varios). Debajo, el
+renglón (o la columna) aparece como una fila de **códigos que se pueden tocar**, con
+**< >** para pasar de renglón; con **Palabras**, el renglón se divide en las palabras del
+diccionario (códigos, transliteración y traducción; los tramos sin palabra, con borde
+discontinuo), y tocar una palabra la selecciona para buscarla o corregirla. El panel se
+desliza si no cabe en la pantalla.
 
 Colores de los recuadros: **verde** = seguro, **ámbar** = dudoso, **rojo** = muy dudoso,
 **azul** = corregido por ti. Las líneas magenta son los subrayados detectados. En las
