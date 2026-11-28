@@ -171,6 +171,337 @@ void binarize_otsu(const Gray *g, Bin *b)
 }
 
 /*
+ * Enderezado: busca el giro (hasta 15 grados) con el que los perfiles de
+ * proyección de la tinta quedan más marcados (renglones, columnas y filetes
+ * alineados con los ejes) y, si compensa, gira la imagen en gris. La zona
+ * elegida pasa a ser el rectángulo que la contiene ya girada. Devuelve el
+ * ángulo en grados (0 si no se ha girado).
+ */
+static double profile_score(const int *xs, const int *ys, int n, double a, int W, int H, int *bx, int *by)
+{
+    double c = cos(a), s = sin(a);
+    int M = W + H;
+    memset(bx, 0, sizeof(int) * (size_t)(2 * M));
+    memset(by, 0, sizeof(int) * (size_t)(2 * M));
+    for (int i = 0; i < n; i++) {
+        int u = (int)(xs[i] * c + ys[i] * s) + M / 2, v = (int)(-xs[i] * s + ys[i] * c) + M / 2;
+        if (u >= 0 && u < 2 * M) bx[u]++;
+        if (v >= 0 && v < 2 * M) by[v]++;
+    }
+    double sc = 0;
+    for (int i = 0; i < 2 * M; i++)
+        sc += (double)bx[i] * bx[i] + (double)by[i] * by[i];
+    return sc;
+}
+
+float gray_deskew(Gray *g, const Bin *b, Rect *roi, float *ocx, float *ocy)
+{
+    int W = g->w, H = g->h;
+    int x0 = 0, y0 = 0, x1 = W - 1, y1 = H - 1;
+    if (roi && roi->x1 >= 0) {
+        x0 = roi->x0 < 0 ? 0 : roi->x0;
+        y0 = roi->y0 < 0 ? 0 : roi->y0;
+        x1 = roi->x1 >= W ? W - 1 : roi->x1;
+        y1 = roi->y1 >= H ? H - 1 : roi->y1;
+    }
+    int step = ((x1 - x0) + (y1 - y0)) / 1200 + 1;
+    int cap = ((x1 - x0) / step + 1) * ((y1 - y0) / step + 1), n = 0;
+    int *xs = malloc(sizeof(int) * (size_t)cap), *ys = malloc(sizeof(int) * (size_t)cap);
+    int M = W + H;
+    int *bx = malloc(sizeof(int) * (size_t)(2 * M)), *by = malloc(sizeof(int) * (size_t)(2 * M));
+    if (!xs || !ys || !bx || !by) {
+        free(xs); free(ys); free(bx); free(by);
+        return 0;
+    }
+    int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    *ocx = (float)cx;
+    *ocy = (float)cy;
+    for (int y = y0; y <= y1; y += step)
+        for (int x = x0; x <= x1; x += step)
+            if (b->px[(size_t)y * W + x] && n < cap) {
+                xs[n] = x - cx;
+                ys[n] = y - cy;
+                n++;
+            }
+    float best_a = 0;
+    if (n > 200) {
+        double s0 = profile_score(xs, ys, n, 0, W, H, bx, by), best = s0;
+        for (int k = -30; k <= 30; k++) {         /* pasos de medio grado */
+            if (k == 0)
+                continue;
+            double a = k * 0.5 * M_PI / 180.0, sc = profile_score(xs, ys, n, a, W, H, bx, by);
+            if (sc > best) {
+                best = sc;
+                best_a = (float)(k * 0.5);
+            }
+        }
+        if (getenv("HIEROOCR_DEPURAR"))
+            fprintf(stderr, "enderezado: mejor %.1f grados, %.3f veces el perfil sin girar\n", best_a, best / s0);
+        if (fabsf(best_a) < 1.0f || best < 1.04 * s0)
+            best_a = 0;
+    }
+    free(xs); free(ys); free(bx); free(by);
+    if (best_a == 0)
+        return 0;
+
+    /* gira alrededor del centro de la zona; el fondo nuevo, del tono mediano */
+    int hist[256] = {0};
+    for (size_t i = 0; i < (size_t)W * H; i += 7)
+        hist[g->px[i]]++;
+    int tot = 0, med = 0, half = (int)(((size_t)W * H + 6) / 7 / 2);
+    for (med = 0; med < 255 && (tot += hist[med]) < half; med++)
+        ;
+    uint8_t *out = malloc((size_t)W * H);
+    if (!out)
+        return 0;
+    double a = best_a * M_PI / 180.0, c = cos(a), s = sin(a);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            /* el punto de destino (x, y) viene de girar -a */
+            double u = (x - cx) * c - (y - cy) * s + cx, v = (x - cx) * s + (y - cy) * c + cy;
+            int ui = (int)floor(u), vi = (int)floor(v);
+            uint8_t val = (uint8_t)med;
+            if (ui >= 0 && vi >= 0 && ui + 1 < W && vi + 1 < H) {
+                double fu = u - ui, fv = v - vi;
+                const uint8_t *q = g->px + (size_t)vi * W + ui;
+                val = (uint8_t)((q[0] * (1 - fu) + q[1] * fu) * (1 - fv) + (q[W] * (1 - fu) + q[W + 1] * fu) * fv + 0.5);
+            }
+            out[(size_t)y * W + x] = val;
+        }
+    free(g->px);
+    g->px = out;
+    if (roi && roi->x1 >= 0) {
+        /* rectángulo que contiene la zona girada (giro +a de sus esquinas) */
+        int px[4] = {x0, x1, x0, x1}, py[4] = {y0, y0, y1, y1};
+        int nx0 = W, ny0 = H, nx1 = 0, ny1 = 0;
+        for (int i = 0; i < 4; i++) {
+            double dx = px[i] - cx, dy = py[i] - cy;
+            int X = (int)(dx * c + dy * s + cx), Y = (int)(-dx * s + dy * c + cy);
+            if (X < nx0) nx0 = X;
+            if (X > nx1) nx1 = X;
+            if (Y < ny0) ny0 = Y;
+            if (Y > ny1) ny1 = Y;
+        }
+        roi->x0 = nx0 < 0 ? 0 : nx0;
+        roi->y0 = ny0 < 0 ? 0 : ny0;
+        roi->x1 = nx1 >= W ? W - 1 : nx1;
+        roi->y1 = ny1 >= H ? H - 1 : ny1;
+    }
+    return best_a;
+}
+
+/*
+ * Umbral local de Sauvola, para piedra, papiro o paredes fotografiadas: el
+ * umbral de cada píxel sale de la media y la desviación de su entorno, así que
+ * aguanta sombras, texturas y fondos de color. Si la mayor parte de la zona es
+ * oscura (piedra oscura con signos claros, pizarras...) se invierte antes.
+ * Devuelve 1 si ha invertido.
+ */
+static int binarize_local_pass(const Gray *g, const Rect *roi, Bin *b, int blur, int inv)
+{
+    int W = g->w, H = g->h;
+    int rx0 = 0, ry0 = 0, rx1 = W - 1, ry1 = H - 1;
+    if (roi && roi->x1 >= 0) {
+        rx0 = roi->x0 < 0 ? 0 : roi->x0;
+        ry0 = roi->y0 < 0 ? 0 : roi->y0;
+        rx1 = roi->x1 >= W ? W - 1 : roi->x1;
+        ry1 = roi->y1 >= H ? H - 1 : roi->y1;
+    }
+    b->w = W;
+    b->h = H;
+    b->px = calloc((size_t)W * H, 1);
+    if (!b->px || rx1 <= rx0 || ry1 <= ry0)
+        return 0;
+
+    int rw = rx1 - rx0 + 1, rh = ry1 - ry0 + 1, mn = rw < rh ? rw : rh;
+    int r = mn / 40;
+    if (r < 7)
+        r = 7;
+    /* suavizado previo (dos pasadas de caja) contra el grano de la piedra o del papiro */
+    int rb = blur ? mn / 500 : 0;
+    if (blur && rb < 1)
+        rb = 1;
+    if (rb > 2)
+        rb = 2;
+    uint8_t *sm = NULL;
+    if (rb > 0 && (sm = malloc((size_t)rw * rh))) {
+        uint8_t *tmp = malloc((size_t)rw * rh);
+        for (int y = 0; y < rh; y++)
+            for (int x = 0; x < rw; x++)
+                sm[(size_t)y * rw + x] = g->px[(size_t)(ry0 + y) * W + rx0 + x];
+        for (int pass = 0; pass < 2 && tmp; pass++) {
+            for (int y = 0; y < rh; y++)
+                for (int x = 0; x < rw; x++) {
+                    int a = 0, c = 0;
+                    for (int d = -rb; d <= rb; d++)
+                        if (x + d >= 0 && x + d < rw) { a += sm[(size_t)y * rw + x + d]; c++; }
+                    tmp[(size_t)y * rw + x] = (uint8_t)(a / c);
+                }
+            for (int y = 0; y < rh; y++)
+                for (int x = 0; x < rw; x++) {
+                    int a = 0, c = 0;
+                    for (int d = -rb; d <= rb; d++)
+                        if (y + d >= 0 && y + d < rh) { a += tmp[(size_t)(y + d) * rw + x]; c++; }
+                    sm[(size_t)y * rw + x] = (uint8_t)(a / c);
+                }
+        }
+        free(tmp);
+    }
+    const float k = 0.2f, R = 128.0f;
+    int64_t *cs = calloc((size_t)rw, sizeof(int64_t)), *cs2 = calloc((size_t)rw, sizeof(int64_t));
+    if (!cs || !cs2) {
+        free(cs);
+        free(cs2);
+        return inv;
+    }
+#define RAW(x, y) (sm ? sm[(size_t)((y) - ry0) * rw + (x) - rx0] : g->px[(size_t)(y) * W + (x)])
+#define PIX(x, y) (inv ? 255 - RAW(x, y) : RAW(x, y))
+    /* sumas por columna de las filas [y - r, y + r] */
+    int top = ry0, bot = ry0 - 1;   /* filas incluidas: [top, bot] */
+    for (int y = ry0; y <= ry1; y++) {
+        int want0 = y - r < ry0 ? ry0 : y - r, want1 = y + r > ry1 ? ry1 : y + r;
+        while (bot < want1) {
+            bot++;
+            for (int x = 0; x < rw; x++) {
+                int v = PIX(rx0 + x, bot);
+                cs[x] += v;
+                cs2[x] += v * v;
+            }
+        }
+        while (top < want0) {
+            for (int x = 0; x < rw; x++) {
+                int v = PIX(rx0 + x, top);
+                cs[x] -= v;
+                cs2[x] -= v * v;
+            }
+            top++;
+        }
+        int rows = bot - top + 1;
+        int64_t s = 0, s2 = 0;
+        int l = 0, h = -1;   /* columnas incluidas: [l, h] */
+        for (int x = 0; x < rw; x++) {
+            int w0 = x - r < 0 ? 0 : x - r, w1 = x + r >= rw ? rw - 1 : x + r;
+            while (h < w1) {
+                h++;
+                s += cs[h];
+                s2 += cs2[h];
+            }
+            while (l < w0) {
+                s -= cs[l];
+                s2 -= cs2[l];
+                l++;
+            }
+            double cnt = (double)rows * (h - l + 1);
+            double m = s / cnt, var = s2 / cnt - m * m;
+            double sd = var > 0 ? sqrt(var) : 0;
+            double T = m * (1.0 + k * (sd / R - 1.0));
+            int v = PIX(rx0 + x, y);
+            b->px[(size_t)y * W + rx0 + x] = v <= T && v < m - 6;
+        }
+    }
+#undef PIX
+#undef RAW
+    free(sm);
+    free(cs);
+    free(cs2);
+    return inv;
+}
+
+/* Motas por píxel: componentes diminutas que deja el grano de la piedra. */
+static double speckle_density(const Bin *b, int x0, int y0, int x1, int y1, int maxarea)
+{
+    int W = b->w, w = x1 - x0 + 1, h = y1 - y0 + 1;
+    int *par = malloc(sizeof(int) * (size_t)w * h);
+    if (!par)
+        return 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            par[(size_t)y * w + x] = b->px[(size_t)(y0 + y) * W + x0 + x] ? y * w + x : -1;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            if (par[i] < 0)
+                continue;
+            int nb[4] = {x > 0 ? i - 1 : -1, y > 0 ? i - w : -1, (y > 0 && x > 0) ? i - w - 1 : -1,
+                         (y > 0 && x + 1 < w) ? i - w + 1 : -1};
+            for (int k = 0; k < 4; k++) {
+                int j = nb[k];
+                if (j < 0 || par[j] < 0)
+                    continue;
+                int a = i, c = j;
+                while (par[a] != a) a = par[a] = par[par[a]];
+                while (par[c] != c) c = par[c] = par[par[c]];
+                if (a != c) {
+                    if (a < c) par[c] = a;
+                    else par[a] = c;
+                }
+            }
+        }
+    int *cnt = calloc((size_t)w * h, sizeof(int));
+    long small = 0;
+    if (cnt) {
+        for (int i = 0; i < w * h; i++)
+            if (par[i] >= 0) {
+                int a = i;
+                while (par[a] != a) a = par[a];
+                cnt[a]++;
+            }
+        for (int i = 0; i < w * h; i++)
+            if (cnt[i] > 0 && cnt[i] <= maxarea)
+                small++;
+    }
+    free(cnt);
+    free(par);
+    return (double)small / ((double)w * h);
+}
+
+/*
+ * Umbral local. Si quedan muchas motas (piedra granulada, foto de una
+ * pantalla...), se repite con la imagen suavizada.
+ */
+int binarize_local(const Gray *g, const Rect *roi, Bin *b)
+{
+    int W = g->w, H = g->h;
+    int x0 = 0, y0 = 0, x1 = W - 1, y1 = H - 1;
+    if (roi && roi->x1 >= 0) {
+        x0 = roi->x0 < 0 ? 0 : roi->x0;
+        y0 = roi->y0 < 0 ? 0 : roi->y0;
+        x1 = roi->x1 >= W ? W - 1 : roi->x1;
+        y1 = roi->y1 >= H ? H - 1 : roi->y1;
+    }
+    if (x1 <= x0 || y1 <= y0)
+        return binarize_local_pass(g, roi, b, 0, 0);
+    int mn = (x1 - x0) < (y1 - y0) ? x1 - x0 + 1 : y1 - y0 + 1;
+    int maxarea = (int)(0.00005 * mn * mn) + 4;
+    double area = (double)(x1 - x0 + 1) * (y1 - y0 + 1);
+
+    /* Polaridad: con la buena, los signos son menos tinta que el fondo y no
+     * aparecen de repente montones de motas (el grano del fondo). */
+    double ink[2], sp[2];
+    Bin t[2];
+    for (int inv = 0; inv < 2; inv++) {
+        binarize_local_pass(g, roi, &t[inv], 0, inv);
+        long n = 0;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                n += t[inv].px[(size_t)y * W + x];
+        ink[inv] = n / area;
+        sp[inv] = speckle_density(&t[inv], x0, y0, x1, y1, maxarea);
+    }
+    int inv = ink[1] < 0.85 * ink[0] && sp[1] < 2.0 * sp[0] + 1e-4;
+    free(t[!inv].px);
+    *b = t[inv];
+    if (getenv("HIEROOCR_DEPURAR"))
+        fprintf(stderr, "umbral local: tinta %.3f / %.3f (invertida), motas %.2e / %.2e -> %s\n",
+                ink[0], ink[1], sp[0], sp[1], inv ? "invertida" : "normal");
+    if (sp[inv] > 2e-3) {   /* piedra granulada, foto de una pantalla...: se suaviza antes */
+        free(b->px);
+        binarize_local_pass(g, roi, b, 1, inv);
+    }
+    return inv;
+}
+
+/*
  * Corrige la iluminación desigual de una foto (sombras, viñeteado, luz
  * lateral): estima el brillo del papel por bloques (percentil 90, que ignora
  * la tinta), lo suaviza, lo interpola y divide cada píxel por él. Después de

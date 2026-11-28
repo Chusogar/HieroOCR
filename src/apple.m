@@ -34,6 +34,7 @@
 #define Glyph HieroGlyph
 #define Template HieroTemplate
 #define Band HieroBand
+#define Line HieroLine
 #define Str HieroStr
 #define Gray HieroGray
 #define Bin HieroBin

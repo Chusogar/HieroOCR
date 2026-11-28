@@ -31,6 +31,13 @@ typedef struct { int w, h; uint8_t *px; } Bin;
 typedef struct { int x0, y0, x1, y1; } Rect;
 /* Banda horizontal (un renglón de texto). */
 typedef struct { int y0, y1; } Band;
+/* Renglón o columna de texto ya situado en la página. */
+typedef struct {
+    Rect  r;                    /* zona que ocupa */
+    int   vertical;             /* 1: columna (se lee de arriba abajo) */
+    int   rtl;                  /* 1: de derecha a izquierda (los signos miran a la derecha) */
+    float q;                    /* lado del cuadrado: alto del renglón o ancho de la columna */
+} Line;
 /* Subrayado detectado (en Moldenke y otras ediciones marca la tinta roja). */
 typedef struct { int line, x0, x1, y0, y1; } Underline;
 
@@ -57,9 +64,15 @@ typedef struct {
     int      *label;            /* componente conexa de cada píxel, -1 si no hay tinta */
     int       ncomp;
     int      *comp_glyph;       /* componente -> signo (-1 si se descartó) */
-    Band     *lines;
+    Line     *lines;
     int       nlines;
-    float     line_h;           /* altura típica de renglón en píxeles */
+    float     line_h;           /* lado típico del cuadrado en píxeles */
+    Rect      roi;              /* zona elegida por el usuario (x1 < 0: toda la página) */
+    Rect      zone;             /* la misma zona, en la imagen ya enderezada */
+    float     skew;             /* grados que se ha girado la imagen para enderezarla */
+    float     skew_cx, skew_cy; /* centro del giro */
+    int       insc;             /* 1: se ha tratado como inscripción (umbral local, columnas) */
+    int       inverted;         /* 1: signos claros sobre fondo oscuro */
     Underline *ul;
     int       nul, capul;
     Glyph    *g;
@@ -92,12 +105,18 @@ typedef struct {
     char     desc[96];          /* descripción */
 } SignInfo;
 
+enum { DIR_AUTO, DIR_LTR, DIR_RTL };
+enum { LAYOUT_AUTO, LAYOUT_ROWS, LAYOUT_COLS };
+enum { KIND_AUTO, KIND_PAGE, KIND_INSC };
+
 typedef struct {
     int         dpi;            /* resolución al rasterizar PDF */
     const char *pages;          /* rango de páginas del PDF, p. ej. "71-92" (NULL = todas) */
     int         join;           /* radio de unión de componentes (0 = automático) */
     int         min_area;       /* área mínima de un signo (0 = automática) */
-    int         rtl;            /* lectura de derecha a izquierda */
+    int         dir;            /* sentido: DIR_AUTO, DIR_LTR o DIR_RTL */
+    int         layout;         /* LAYOUT_AUTO, LAYOUT_ROWS o LAYOUT_COLS */
+    int         kind;           /* KIND_AUTO, KIND_PAGE (libro impreso) o KIND_INSC (inscripción) */
     int         mark_uncertain; /* añadir ++?+s tras los signos dudosos */
     int         no_font;        /* no usar plantillas generadas desde la fuente */
     int         gui;
@@ -139,6 +158,8 @@ typedef struct {
 int  gray_load(const char *path, Gray *g);
 void gray_free(Gray *g);
 void binarize_otsu(const Gray *g, Bin *b);
+int  binarize_local(const Gray *g, const Rect *roi, Bin *b);   /* devuelve 1 si ha invertido */
+float gray_deskew(Gray *g, const Bin *b, Rect *roi, float *cx, float *cy);
 void gray_flatten(Gray *g);
 int  pdf_render(const char *pdf, int dpi, const char *pages, char tmpdir[512], char ***files, int *nfiles);
 int  parse_page_ranges(const char *spec, int (*ranges)[2], int max);
@@ -150,6 +171,11 @@ int  page_segment(Page *p, const Options *o);
 void page_free(Page *p);
 int  glyph_mask(const Page *p, int gi, uint8_t **mask, int *w, int *h);
 int  glyph_merge_next(Page *p, int gi);
+float glyph_relh(const Page *p, int gi);
+int  glyph_mask_mirror(const Page *p, int gi, int flip, uint8_t **mask, int *w, int *h);
+void page_reorder_lines(Page *p);
+/* layout.c */
+int  layout_inscription(Page *p, const Options *o);
 
 /* classify.c */
 void     ts_init(TemplateSet *ts);
@@ -161,7 +187,7 @@ int      ts_learn(TemplateSet *ts, const char *dir, const char *code,
 uint32_t ts_codepoint(const TemplateSet *ts, const char *code);
 void     classify_glyph(Page *p, int gi, const TemplateSet *ts);
 void     classify_set_options(const Options *o);
-void     classify_page(Page *p, const TemplateSet *ts);
+void     classify_page(Page *p, const TemplateSet *ts, int dir);
 void     classify_mask(const uint8_t *mask, int w, int h, float relh,
                        const TemplateSet *ts, Glyph *g);
 uint8_t *crop_mask(const uint8_t *m, int w, int h, int *cw, int *ch);

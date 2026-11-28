@@ -26,6 +26,7 @@ enum {
     A_NONE, A_OPEN, A_CAMERA, A_PREV_PAGE, A_NEXT_PAGE, A_FIT, A_LEARN, A_RECLASS, A_SAVE,
     A_PREV_SIGN, A_NEXT_SIGN, A_EDIT, A_DELETE, A_MERGE, A_EDIT_OK, A_EDIT_CANCEL,
     A_DICT, A_DICT_CLOSE, A_DICT_EDIT, A_DICT_GO, A_EXTEND, A_SEARCH_SEL,
+    A_DIR, A_LAYOUT, A_ZONE,
     A_CAND,              /* A_CAND + k: candidato k */
     A_HIT = A_CAND + 16  /* A_HIT + i: resultado i del diccionario */
 };
@@ -52,6 +53,8 @@ typedef struct {
     int           inset_top, inset_bot;   /* zona segura, en píxeles */
     float         scale, offx, offy;
     int           sel, editing, dragging, learn, running;
+    int           zoning, zdrag;          /* marcando la zona que se reconoce */
+    int           zx0, zy0, zx1, zy1;     /* en pantalla */
     int           top_h, panel_h;         /* alto de la barra superior y del panel inferior */
     char          buf[CODE_LEN];
     char          status[256];
@@ -375,9 +378,9 @@ static int flow_buttons(Gui *g, int x0, int y0, int maxw, const BtnSpec *b, int 
 
 static int toolbar(Gui *g, int ww, int draw)
 {
-    BtnSpec b[14];
+    BtnSpec b[20];
     int n = 0;
-    char pg[48];
+    char pg[48], sdir[48];
     if (g->can_open)
         b[n++] = (BtnSpec){"Abrir", A_OPEN, B_PRIMARY};
     if (g->mobile)
@@ -392,6 +395,19 @@ static int toolbar(Gui *g, int ww, int draw)
             b[n++] = (BtnSpec){">", A_NEXT_PAGE, B_NORMAL};
         }
         b[n++] = (BtnSpec){"Ajustar", A_FIT, B_NORMAL};
+        Page *cp = cur_page(g);
+        int nrtl = 0;
+        for (int l = 0; cp && l < cp->nlines; l++)
+            nrtl += cp->lines[l].rtl;
+        const char *det = cp && cp->nlines ? (2 * nrtl > cp->nlines ? " (←)" : " (→)") : "";
+        snprintf(sdir, sizeof sdir, "Sentido: %s%s", g->o->dir == DIR_LTR ? "→" : g->o->dir == DIR_RTL ? "←" : "auto",
+                 g->o->dir == DIR_AUTO ? det : "");
+        b[n++] = (BtnSpec){sdir, A_DIR, g->o->dir != DIR_AUTO ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){g->o->layout == LAYOUT_ROWS ? "Texto: renglones"
+                           : g->o->layout == LAYOUT_COLS ? "Texto: columnas" : "Texto: auto",
+                           A_LAYOUT, g->o->layout != LAYOUT_AUTO ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){cp && cp->roi.x1 >= 0 ? "Quitar zona" : g->zoning ? "Marca la zona…" : "Zona",
+                           A_ZONE, g->zoning || (cp && cp->roi.x1 >= 0) ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->learn ? "Aprender: sí" : "Aprender: no", A_LEARN, g->learn ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
         b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Guardar MdC", A_SAVE, B_NORMAL};
@@ -433,8 +449,9 @@ static int panel(Gui *g, int ww, int y0, int draw)
         if (si && (si->phon[0] || si->desc[0]))
             snprintf(info, sizeof info, " · %s%s%s%s", si->desc,
                      si->phon[0] ? " [" : "", si->phon, si->phon[0] ? "]" : "");
-        snprintf(line, sizeof line, "Signo %d · renglón %d · %s%s · puntuación %.3f%s%s",
-                 g->sel, gl->line + 1, gl->code[0] ? gl->code : "?", info, gl->score,
+        int vert = gl->line >= 0 && gl->line < p->nlines && p->lines[gl->line].vertical;
+        snprintf(line, sizeof line, "Signo %d · %s %d · %s%s · puntuación %.3f%s%s",
+                 g->sel, vert ? "columna" : "renglón", gl->line + 1, gl->code[0] ? gl->code : "?", info, gl->score,
                  gl->manual ? " · corregido" : "", gl->underlined ? " · subrayado" : "");
         y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, draw) + U(4);
 
@@ -605,7 +622,21 @@ static int load_page(Gui *g, int i)
     g->cur = i;
     g->sel = -1;
     g->editing = 0;
-    snprintf(g->status, sizeof g->status, "%d renglones reconocidos.", p->nlines);
+    int ncol = 0, nrtl = 0;
+    for (int l = 0; l < p->nlines; l++) {
+        ncol += p->lines[l].vertical;
+        nrtl += p->lines[l].rtl;
+    }
+    char what[96];
+    if (ncol && ncol < p->nlines)
+        snprintf(what, sizeof what, "%d renglones y %d columnas", p->nlines - ncol, ncol);
+    else if (ncol)
+        snprintf(what, sizeof what, "%d columnas", ncol);
+    else
+        snprintf(what, sizeof what, "%d renglones", p->nlines);
+    snprintf(g->status, sizeof g->status, "%s reconocidos%s%s.", what,
+             p->nlines && 2 * nrtl > p->nlines ? ", de derecha a izquierda" : "",
+             p->skew != 0 ? " (imagen enderezada)" : "");
     fit_page(g);
     return 0;
 }
@@ -625,6 +656,45 @@ static void replace_doc(Gui *g, Doc *nd)
     g->tex_w = g->tex_h = 0;
     if (has_doc(g))
         load_page(g, 0);
+}
+
+/* Vuelve a reconocer la página actual (otras opciones de lectura o de zona). */
+static void reprocess(Gui *g)
+{
+    Page *p = cur_page(g);
+    if (!p)
+        return;
+    page_free(p);
+    p->processed = 0;
+    load_page(g, g->cur);
+}
+
+/* Rectángulo marcado en pantalla -> zona en la imagen original (deshace el
+ * enderezado, que es un giro alrededor de (skew_cx, skew_cy)). */
+static void set_zone_from_screen(Gui *g)
+{
+    Page *p = cur_page(g);
+    if (!p)
+        return;
+    float sx[4] = {(float)g->zx0, (float)g->zx1, (float)g->zx0, (float)g->zx1};
+    float sy[4] = {(float)g->zy0, (float)g->zy0, (float)g->zy1, (float)g->zy1};
+    double a = p->skew * M_PI / 180.0, c = cos(a), s = sin(a);
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (int i = 0; i < 4; i++) {
+        double x = (sx[i] - g->offx) / g->scale, y = (sy[i] - g->offy) / g->scale;
+        if (p->skew != 0) {
+            double dx = x - p->skew_cx, dy = y - p->skew_cy;
+            x = dx * c - dy * s + p->skew_cx;
+            y = dx * s + dy * c + p->skew_cy;
+        }
+        if (x < x0) x0 = (float)x;
+        if (x > x1) x1 = (float)x;
+        if (y < y0) y0 = (float)y;
+        if (y > y1) y1 = (float)y;
+    }
+    p->roi = (Rect){(int)x0, (int)y0, (int)x1, (int)y1};
+    if (p->roi.x0 < 0) p->roi.x0 = 0;
+    if (p->roi.y0 < 0) p->roi.y0 = 0;
 }
 
 static int next_glyph(Page *p, int from, int dir)
@@ -836,8 +906,7 @@ static void assign(Gui *g, int gi, const char *code)
         uint8_t *m;
         int w, h;
         if (glyph_mask(p, gi, &m, &w, &h) == 0) {
-            learned = ts_learn(g->ts, g->o->tmpl_dir, code, m, w, h,
-                               p->line_h > 0 ? h / p->line_h : -1.0f) == 0;
+            learned = ts_learn(g->ts, g->o->tmpl_dir, code, m, w, h, glyph_relh(p, gi)) == 0;
             free(m);
         }
     }
@@ -964,6 +1033,27 @@ static void do_action(Gui *g, int a)
     case A_PREV_PAGE: if (g->cur > 0) load_page(g, g->cur - 1); break;
     case A_NEXT_PAGE: if (g->doc && g->cur + 1 < g->doc->np) load_page(g, g->cur + 1); break;
     case A_FIT: fit_page(g); break;
+    case A_DIR:
+        g->o->dir = g->o->dir == DIR_AUTO ? DIR_LTR : g->o->dir == DIR_LTR ? DIR_RTL : DIR_AUTO;
+        reprocess(g);
+        break;
+    case A_LAYOUT:
+        g->o->layout = g->o->layout == LAYOUT_AUTO ? LAYOUT_ROWS : g->o->layout == LAYOUT_ROWS ? LAYOUT_COLS : LAYOUT_AUTO;
+        reprocess(g);
+        break;
+    case A_ZONE:
+        if (p && p->roi.x1 >= 0) {
+            p->roi = (Rect){0, 0, -1, -1};
+            g->zoning = 0;
+            reprocess(g);
+        } else if (p) {
+            g->zoning = !g->zoning;
+            g->zdrag = 0;
+            snprintf(g->status, sizeof g->status, "%s", g->zoning
+                     ? "Arrastra sobre la imagen para marcar la zona con el texto (lo demás se ignora)."
+                     : "Zona cancelada.");
+        }
+        break;
     case A_LEARN:
         g->learn = !g->learn;
         snprintf(g->status, sizeof g->status, "Aprendizaje %s.", g->learn ? "activado" : "desactivado");
@@ -1248,6 +1338,17 @@ static void handle_event(Gui *g, SDL_Event *e)
             if (g->press_action != A_NONE) {
                 if (button_at(g, e->button.x, e->button.y) == g->press_action)
                     do_action(g, g->press_action);
+            } else if (g->zoning && g->zdrag) {
+                g->zdrag = 0;
+                g->zoning = 0;
+                if (g->zx0 > g->zx1) { int t = g->zx0; g->zx0 = g->zx1; g->zx1 = t; }
+                if (g->zy0 > g->zy1) { int t = g->zy0; g->zy0 = g->zy1; g->zy1 = t; }
+                if (g->zx1 - g->zx0 > U(20) && g->zy1 - g->zy0 > U(20)) {
+                    set_zone_from_screen(g);
+                    reprocess(g);
+                } else {
+                    snprintf(g->status, sizeof g->status, "Zona demasiado pequeña: vuelve a pulsar «Zona».");
+                }
             } else if (g->press_in_page && !g->moved && !g->editing && !g->overlay) {
                 g->sel = hit_test(g, e->button.x, e->button.y);
                 g->sel_n = 1;
@@ -1263,6 +1364,14 @@ static void handle_event(Gui *g, SDL_Event *e)
                 g->moved = 1;
             if (g->moved && g->overlay) {
                 g->ov_scroll -= e->motion.yrel;
+            } else if (g->moved && g->zoning) {
+                if (!g->zdrag) {
+                    g->zdrag = 1;
+                    g->zx0 = g->press_x;
+                    g->zy0 = g->press_y;
+                }
+                g->zx1 = e->motion.x;
+                g->zy1 = e->motion.y;
             } else if (g->moved) {
                 g->offx += e->motion.xrel;
                 g->offy += e->motion.yrel;
@@ -1311,6 +1420,42 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
     }
     const SDL_Color c_ok = {0, 150, 60, 255}, c_mid = {200, 140, 0, 255}, c_bad = {210, 30, 30, 255},
                     c_man = {40, 90, 230, 255}, c_ul = {200, 0, 200, 255}, c_sel = {255, 0, 255, 255};
+    /* renglones y columnas, con una flecha en el sentido de lectura */
+    SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_BLEND);
+    for (int l = 0; l < p->nlines && (p->insc || p->lines[l].rtl); l++) {
+        const Line *ln = &p->lines[l];
+        SDL_Rect r = {(int)(g->offx + ln->r.x0 * g->scale), (int)(g->offy + ln->r.y0 * g->scale),
+                      (int)((ln->r.x1 - ln->r.x0 + 1) * g->scale), (int)((ln->r.y1 - ln->r.y0 + 1) * g->scale)};
+        SDL_SetRenderDrawColor(g->ren, 40, 120, 230, 110);
+        SDL_RenderDrawRect(g->ren, &r);
+        int a = U(9);
+        SDL_SetRenderDrawColor(g->ren, 40, 120, 230, 220);
+        if (ln->vertical) {          /* flecha hacia abajo, arriba de la columna */
+            int x = r.x + r.w / 2, y = r.y - U(4);
+            SDL_RenderDrawLine(g->ren, x, y - 2 * a, x, y);
+            SDL_RenderDrawLine(g->ren, x - a / 2, y - a / 2, x, y);
+            SDL_RenderDrawLine(g->ren, x + a / 2, y - a / 2, x, y);
+        } else {                     /* flecha hacia donde se lee, al principio del renglón */
+            int y = r.y + r.h / 2, x = ln->rtl ? r.x + r.w + U(4) : r.x - U(4), d = ln->rtl ? -1 : 1;
+            SDL_RenderDrawLine(g->ren, x - d * 2 * a, y, x, y);
+            SDL_RenderDrawLine(g->ren, x - d * a / 2, y - a / 2, x, y);
+            SDL_RenderDrawLine(g->ren, x - d * a / 2, y + a / 2, x, y);
+        }
+    }
+    if (g->zoning && g->zdrag) {
+        SDL_Rect z = {g->zx0 < g->zx1 ? g->zx0 : g->zx1, g->zy0 < g->zy1 ? g->zy0 : g->zy1,
+                      abs(g->zx1 - g->zx0), abs(g->zy1 - g->zy0)};
+        SDL_SetRenderDrawColor(g->ren, 255, 140, 0, 60);
+        SDL_RenderFillRect(g->ren, &z);
+        SDL_SetRenderDrawColor(g->ren, 255, 140, 0, 255);
+        SDL_RenderDrawRect(g->ren, &z);
+    } else if (p->zone.x1 >= 0) {
+        SDL_Rect z = {(int)(g->offx + p->zone.x0 * g->scale), (int)(g->offy + p->zone.y0 * g->scale),
+                      (int)((p->zone.x1 - p->zone.x0 + 1) * g->scale), (int)((p->zone.y1 - p->zone.y0 + 1) * g->scale)};
+        SDL_SetRenderDrawColor(g->ren, 255, 140, 0, 255);
+        SDL_RenderDrawRect(g->ren, &z);
+    }
+    SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_NONE);
     set_color(g, c_ul);
     for (int u = 0; u < p->nul; u++) {
         int y = (int)(g->offy + p->ul[u].y1 * g->scale) + 1;

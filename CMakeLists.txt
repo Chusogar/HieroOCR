@@ -43,7 +43,7 @@ set(SDL2TTF_HARFBUZZ OFF CACHE BOOL "" FORCE)
 add_subdirectory(${DEPS}/SDL_ttf SDL_ttf EXCLUDE_FROM_ALL)
 
 # --- el programa ---
-set(SRC src/main.c src/app.c src/image.c src/segment.c src/classify.c src/mdc.c src/dict.c
+set(SRC src/main.c src/app.c src/image.c src/segment.c src/layout.c src/classify.c src/mdc.c src/dict.c
         src/train.c src/dataset.c src/gui.c)
 if(APPLE)
     list(APPEND SRC src/apple.m)
