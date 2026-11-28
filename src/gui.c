@@ -19,7 +19,9 @@
 #include <string.h>
 
 #define NCACHE  4096
-#define MAXBTN  160
+#define MAXBTN  1600
+#define MAXSEL  64
+#define MAXCHIP 1024
 #define MAXHITS 120
 
 enum {
@@ -27,8 +29,12 @@ enum {
     A_PREV_SIGN, A_NEXT_SIGN, A_EDIT, A_DELETE, A_MERGE, A_EDIT_OK, A_EDIT_CANCEL,
     A_DICT, A_DICT_CLOSE, A_DICT_EDIT, A_DICT_GO, A_EXTEND, A_SEARCH_SEL,
     A_DIR, A_LAYOUT, A_ZONE,
-    A_CAND,              /* A_CAND + k: candidato k */
-    A_HIT = A_CAND + 16  /* A_HIT + i: resultado i del diccionario */
+    A_MULTI, A_SEL_BACK, A_SEL_CLEAR, A_WORDS, A_LINE_PREV, A_LINE_NEXT, A_LINE_DIR,
+    A_COPY_CODES, A_COPY_UNI,
+    A_CAND,                         /* A_CAND + k: candidato k */
+    A_HIT = A_CAND + 16,            /* A_HIT + i: resultado i del diccionario */
+    A_CHIP = A_HIT + MAXHITS,       /* A_CHIP + k: signo k del renglón */
+    A_WORD = A_CHIP + MAXCHIP       /* A_WORD + k: palabra k del renglón */
 };
 enum { B_NORMAL, B_PRIMARY, B_ON, B_LABEL };
 
@@ -66,7 +72,16 @@ typedef struct {
     Finger        fing[2];
     int           nfing, ntouch, pinch;
     /* OpenGlyph: selección de varios signos, buscador y lectura */
-    int           sel_n;                  /* signos seleccionados a partir de sel, en orden de lectura */
+    int           msel[MAXSEL], nmsel;    /* signos seleccionados, en orden de lectura */
+    int           multi;                  /* modo «Varios»: tocar añade o quita signos */
+    int           words;                  /* el renglón se muestra por palabras */
+    int           rdrag, rx0, ry0, rx1, ry1;   /* rectángulo de selección (modo Varios) */
+    int           chip_g[MAXCHIP], nchip; /* signos de las casillas del renglón */
+    int           wseg_s[MAXCHIP], wseg_n[MAXCHIP], nwseg;   /* palabras del renglón (en chip_g) */
+    float         pscroll;                /* desplazamiento del panel inferior */
+    int           panel_full, press_in_panel;
+    int           bclip_on;
+    SDL_Rect      bclip;                  /* zona visible donde se registran botones */
     int           overlay;                /* buscador abierto */
     int           sedit;                  /* escribiendo en el buscador */
     char          query[160];
@@ -307,7 +322,10 @@ static CacheEntry *cached(Gui *g, const char *code, char kind, SDL_Color c)
 }
 
 static int selection(Gui *g, int *out, int max);
+static int in_selection(Gui *g, int gi);
 static void update_reading(Gui *g);
+static int draw_signs(Gui *g, int x, int y, int h, const int *ids, int n, int maxw, int draw);
+static void draw_button(Gui *g, SDL_Rect r, const char *label, int style);
 
 /* ---------- botones ---------- */
 
@@ -337,6 +355,12 @@ static void draw_button(Gui *g, SDL_Rect r, const char *label, int style)
 
 static void add_button(Gui *g, SDL_Rect r, int action)
 {
+    if (g->bclip_on) {   /* panel desplazado: sólo cuenta la parte visible */
+        SDL_Rect v;
+        if (!SDL_IntersectRect(&r, &g->bclip, &v))
+            return;
+        r = v;
+    }
     if (action != A_NONE && g->nbtn < MAXBTN)
         g->btn[g->nbtn++] = (Button){r, action};
 }
@@ -399,8 +423,8 @@ static int toolbar(Gui *g, int ww, int draw)
         int nrtl = 0;
         for (int l = 0; cp && l < cp->nlines; l++)
             nrtl += cp->lines[l].rtl;
-        const char *det = cp && cp->nlines ? (2 * nrtl > cp->nlines ? " (←)" : " (→)") : "";
-        snprintf(sdir, sizeof sdir, "Sentido: %s%s", g->o->dir == DIR_LTR ? "→" : g->o->dir == DIR_RTL ? "←" : "auto",
+        const char *det = cp && cp->nlines ? (2 * nrtl > cp->nlines ? " (<<)" : " (>>)") : "";
+        snprintf(sdir, sizeof sdir, "Sentido: %s%s", g->o->dir == DIR_LTR ? ">>" : g->o->dir == DIR_RTL ? "<<" : "auto",
                  g->o->dir == DIR_AUTO ? det : "");
         b[n++] = (BtnSpec){sdir, A_DIR, g->o->dir != DIR_AUTO ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->o->layout == LAYOUT_ROWS ? "Texto: renglones"
@@ -425,10 +449,235 @@ static int toolbar(Gui *g, int ww, int draw)
     return h;
 }
 
+
+/* UTF-8 de un punto de código. */
+static int utf8_put(char *o, uint32_t c)
+{
+    if (c < 0x80) { o[0] = (char)c; return 1; }
+    if (c < 0x800) { o[0] = (char)(0xC0 | (c >> 6)); o[1] = (char)(0x80 | (c & 63)); return 2; }
+    if (c < 0x10000) {
+        o[0] = (char)(0xE0 | (c >> 12)); o[1] = (char)(0x80 | ((c >> 6) & 63)); o[2] = (char)(0x80 | (c & 63));
+        return 3;
+    }
+    o[0] = (char)(0xF0 | (c >> 18)); o[1] = (char)(0x80 | ((c >> 12) & 63));
+    o[2] = (char)(0x80 | ((c >> 6) & 63)); o[3] = (char)(0x80 | (c & 63));
+    return 4;
+}
+
+/* Barra con los signos seleccionados dibujados y lo que se puede hacer con ellos. */
+static int query_bar(Gui *g, int x, int y0, int maxw, int draw)
+{
+    Page *p = cur_page(g);
+    const SDL_Color black = {20, 20, 20, 255}, grey = {95, 95, 95, 255};
+    int s[MAXSEL], n = selection(g, s, MAXSEL), y = y0;
+    int bh = U(44), padi = U(8);
+    SDL_Rect box = {x, y, maxw, bh};
+    if (draw) {
+        set_rgb(g, 255, 255, 255);
+        SDL_RenderFillRect(g->ren, &box);
+        set_rgb(g, 120, 140, 190);
+        SDL_RenderDrawRect(g->ren, &box);
+    }
+    int ids[MAXSEL], ni = 0;
+    char codes[MAXSEL * (CODE_LEN + 1)] = "";
+    for (int i = 0; i < n; i++) {
+        const char *c = p->g[s[i]].code;
+        int id = c[0] ? sign_id_find(c) : -1;
+        if (id >= 0)
+            ids[ni++] = id;
+        strcat(codes, i ? " " : "");
+        strcat(codes, c[0] ? c : "?");
+    }
+    int wsig = draw_signs(g, box.x + padi, box.y + U(6), bh - U(12), ids, ni, maxw / 2, draw);
+    if (draw)
+        draw_text(g, g->small, box.x + padi + wsig + U(10), box.y + (bh - line_h(g->small)) / 2, codes, grey,
+                  maxw - wsig - 2 * padi - U(10));
+    y += bh + U(6);
+    char lbl[48];
+    snprintf(lbl, sizeof lbl, n > 1 ? "Buscar %d signos" : "Buscar en el diccionario", n);
+    BtnSpec b[5];
+    int nb = 0;
+    if (dict_loaded())
+        b[nb++] = (BtnSpec){lbl, A_SEARCH_SEL, B_PRIMARY};
+    b[nb++] = (BtnSpec){g->multi ? "Varios: sí" : "Varios", A_MULTI, g->multi ? B_ON : B_NORMAL};
+    b[nb++] = (BtnSpec){"Añadir el siguiente", A_EXTEND, B_NORMAL};
+    if (n > 1)
+        b[nb++] = (BtnSpec){"Quitar el último", A_SEL_BACK, B_NORMAL};
+    b[nb++] = (BtnSpec){"Limpiar", A_SEL_CLEAR, B_NORMAL};
+    y += flow_buttons(g, x, y, maxw, b, nb, draw);
+    if (g->multi) {
+        y += U(4);
+        y += draw_wrapped(g, g->small, x, y,
+                          g->mobile ? "Varios: toca signos para añadirlos o quitarlos, o arrastra un rectángulo sobre ellos."
+                                    : "Varios: haz clic en signos para añadirlos o quitarlos, o arrastra un rectángulo.",
+                          black, maxw, 2, draw);
+    }
+    return y - y0;
+}
+
+/* Casilla de una palabra o de un tramo sin palabra: códigos, lectura y traducción. */
+static int word_card(Gui *g, int x, int y, int w, const char *codes, const char *tr, const char *trad,
+                     int known, int on, int action, int draw)
+{
+    const SDL_Color black = {20, 20, 20, 255}, grey = {110, 110, 110, 255}, blue = {30, 70, 200, 255};
+    int pad = U(6), h = pad;
+    h += draw_wrapped(g, g->small, x + pad, y + h, codes, grey, w - 2 * pad, 2, 0);
+    if (tr[0])
+        h += draw_wrapped(g, g->ui, x + pad, y + h, tr, blue, w - 2 * pad, 1, 0);
+    if (trad[0])
+        h += draw_wrapped(g, g->small, x + pad, y + h, trad, black, w - 2 * pad, 2, 0);
+    h += pad;
+    if (draw) {
+        SDL_Rect r = {x, y, w, h};
+        if (on) set_rgb(g, 222, 232, 250); else set_rgb(g, 252, 251, 248);
+        SDL_RenderFillRect(g->ren, &r);
+        set_rgb(g, known ? 150 : 185, known ? 150 : 185, known ? 150 : 185);
+        if (known) {
+            SDL_RenderDrawRect(g->ren, &r);
+        } else {   /* sin palabra en el diccionario: borde discontinuo */
+            for (int k = 0; k < w; k += U(8)) {
+                SDL_RenderDrawLine(g->ren, x + k, y, x + k + U(4), y);
+                SDL_RenderDrawLine(g->ren, x + k, y + h - 1, x + k + U(4), y + h - 1);
+            }
+            for (int k = 0; k < h; k += U(8)) {
+                SDL_RenderDrawLine(g->ren, x, y + k, x, y + k + U(4));
+                SDL_RenderDrawLine(g->ren, x + w - 1, y + k, x + w - 1, y + k + U(4));
+            }
+        }
+        add_button(g, r, action);
+        int hh = pad;
+        hh += draw_wrapped(g, g->small, x + pad, y + hh, codes, grey, w - 2 * pad, 2, 1);
+        if (tr[0])
+            hh += draw_wrapped(g, g->ui, x + pad, y + hh, tr, blue, w - 2 * pad, 1, 1);
+        if (trad[0])
+            draw_wrapped(g, g->small, x + pad, y + hh, trad, black, w - 2 * pad, 2, 1);
+    }
+    return h;
+}
+
+/* El renglón del signo activo: navegación, sentido, sus signos como casillas
+ * que se tocan o, con «Palabras», dividido en palabras del diccionario. */
+static int line_section(Gui *g, int x, int y0, int maxw, int draw)
+{
+    Page *p = cur_page(g);
+    const SDL_Color black = {20, 20, 20, 255}, blue = {30, 70, 200, 255};
+    int L = p->g[g->sel].line, y = y0;
+    const Line *ln = &p->lines[L];
+    char lbl[64];
+    snprintf(lbl, sizeof lbl, "%s %d / %d", ln->vertical ? "Columna" : "Renglón", L + 1, p->nlines);
+    BtnSpec h[] = {
+        {"<", A_LINE_PREV, B_NORMAL}, {lbl, A_NONE, B_LABEL}, {">", A_LINE_NEXT, B_NORMAL},
+        {ln->rtl ? "<<" : ">>", A_LINE_DIR, B_NORMAL},
+        {"Palabras", A_WORDS, g->words ? B_ON : B_NORMAL},
+    };
+    y += flow_buttons(g, x, y, maxw, h, dict_loaded() ? 5 : 4, draw) + U(6);
+
+    /* signos del renglón en orden de lectura */
+    int ids[MAXCHIP], gls[MAXCHIP];
+    int n = line_sign_ids(p, L, g->o, ids, gls, MAXCHIP);
+    if (n <= 0) {   /* sin diccionario: el orden del MdC */
+        n = line_glyph_order(p, L, g->o, gls);
+        for (int i = 0; i < n; i++)
+            ids[i] = -1;
+    }
+    if (n > MAXCHIP)
+        n = MAXCHIP;
+    g->nchip = n;
+    memcpy(g->chip_g, gls, sizeof(int) * (size_t)n);
+
+    if (!g->words || !dict_loaded()) {
+        int cx = x, bh = U(32), gap = U(4);
+        for (int i = 0; i < n; i++) {
+            const Glyph *q = &p->g[gls[i]];
+            const char *c = q->code[0] ? q->code : "?";
+            int w = text_w(g->ui, c) + U(14);
+            if (cx > x && cx + w > x + maxw) {
+                cx = x;
+                y += bh + gap;
+            }
+            if (draw) {
+                SDL_Rect r = {cx, y, w, bh};
+                int style = gls[i] == g->sel ? B_PRIMARY : in_selection(g, gls[i]) ? B_ON : B_LABEL;
+                draw_button(g, r, c, style);
+                add_button(g, r, A_CHIP + i);
+            }
+            cx += w + gap;
+        }
+        y += bh + U(4);
+    } else {
+        DictWord w[256];
+        int nw = dict_read(ids, n, w, 256), pos = 0, k = 0, cx = x, rowh = 0;
+        int cwmax = maxw < U(520) ? maxw : U(260);
+        g->nwseg = 0;
+        while (pos < n && g->nwseg < MAXCHIP) {
+            int start = pos, len, entry = -1;
+            if (k < nw && w[k].start == pos) {
+                len = w[k].len;
+                entry = w[k].entry;
+                k++;
+            } else {
+                int nextw = k < nw ? w[k].start : n;
+                len = nextw - pos;
+            }
+            pos += len;
+            char codes[400] = "", tr[256] = "", trad[256] = "";
+            for (int j = start; j < start + len && strlen(codes) < 360; j++) {
+                const Glyph *q = &p->g[gls[j]];
+                strcat(codes, j > start ? " " : "");
+                strcat(codes, q->code[0] ? q->code : "?");
+            }
+            if (entry >= 0) {
+                const DictEntry *e = dict_entry(entry);
+                translit_unicode(e->tr, tr, sizeof tr);
+                snprintf(trad, sizeof trad, "%.250s", e->trad);
+            }
+            int on = 0;
+            for (int j = start; j < start + len; j++)
+                on |= in_selection(g, gls[j]);
+            int seg = g->nwseg++;
+            g->wseg_s[seg] = start;
+            g->wseg_n[seg] = len;
+            int cw = text_w(g->small, codes) + U(14);
+            int tw = text_w(g->ui, tr) + U(14), dw = text_w(g->small, trad) + U(14);
+            if (tw > cw) cw = tw;
+            if (dw > cw) cw = dw;
+            if (cw > cwmax) cw = cwmax;
+            if (cw < U(60)) cw = U(60);
+            if (cx > x && cx + cw > x + maxw) {
+                cx = x;
+                y += rowh + U(6);
+                rowh = 0;
+            }
+            int hgt = word_card(g, cx, y, cw, codes, tr, trad, entry >= 0, on, A_WORD + seg, draw);
+            if (hgt > rowh)
+                rowh = hgt;
+            cx += cw + U(6);
+        }
+        y += rowh + U(4);
+        y += draw_wrapped(g, g->small, x, y,
+                          "Palabras: la lectura más frecuente de cada grafía en el diccionario y el corpus de "
+                          "OpenGlyph; es una propuesta, no una traducción. Toca una palabra para seleccionarla.",
+                          (SDL_Color){110, 110, 110, 255}, maxw, 3, draw) + U(2);
+    }
+
+    if (!g->editing) {
+        Str s = {0};
+        line_to_mdc(p, L, g->o, &s);
+        char line[600];
+        snprintf(line, sizeof line, "MdC: %.580s!", s.s ? s.s : "");
+        free(s.s);
+        y += draw_wrapped(g, g->small, x, y, line, blue, maxw, 2, draw) + U(4);
+    }
+    BtnSpec c[] = {{"Copiar códigos", A_COPY_CODES, B_NORMAL}, {"Copiar Unicode", A_COPY_UNI, B_NORMAL}};
+    y += flow_buttons(g, x, y, maxw, c, 2, draw);
+    (void)black;
+    return y - y0;
+}
+
 static int panel(Gui *g, int ww, int y0, int draw)
 {
     Page *p = cur_page(g);
-    const SDL_Color black = {20, 20, 20, 255}, grey = {90, 90, 90, 255}, blue = {30, 70, 200, 255};
+    const SDL_Color black = {20, 20, 20, 255}, grey = {90, 90, 90, 255};
     int pad = U(8), maxw = ww - 2 * pad, y = y0 + U(6);
     char line[512];
 
@@ -455,23 +704,17 @@ static int panel(Gui *g, int ww, int y0, int draw)
                  gl->manual ? " · corregido" : "", gl->underlined ? " · subrayado" : "");
         y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, draw) + U(4);
 
+        /* barra de búsqueda: los signos seleccionados, dibujados, como en hieroglyphs.ai */
+        y += query_bar(g, pad, y, maxw, draw) + U(6);
+
         if (dict_loaded()) {   /* OpenGlyph: palabra del signo y lectura del renglón */
             const SDL_Color brown = {120, 60, 10, 255};
             update_reading(g);
-            if (g->sel_n > 1) {
-                int sl[64], ns = selection(g, sl, 64);
-                char q[200] = "";
-                for (int i = 0; i < ns && strlen(q) < 180; i++) {
-                    strcat(q, i ? "-" : "");
-                    strcat(q, p->g[sl[i]].code[0] ? p->g[sl[i]].code : "?");
-                }
-                snprintf(line, sizeof line, "Selección: %s (%d signos) · «Buscar» la consulta en OpenGlyph", q, ns);
-                y += draw_wrapped(g, g->ui, pad, y, line, brown, maxw, 2, draw) + U(2);
-            } else if (g->rd_word[0]) {
+            if (g->nmsel <= 1 && g->rd_word[0]) {
                 snprintf(line, sizeof line, "Palabra: %s", g->rd_word);
                 y += draw_wrapped(g, g->ui, pad, y, line, brown, maxw, 2, draw) + U(2);
             }
-            if (g->rd_text[0]) {
+            if (g->rd_text[0] && !g->words) {
                 snprintf(line, sizeof line, "Lectura: %s", g->rd_text);
                 y += draw_wrapped(g, g->small, pad, y, line, brown, maxw, 2, draw) + U(4);
             }
@@ -517,31 +760,28 @@ static int panel(Gui *g, int ww, int y0, int draw)
         }
         y += ch + U(6);
 
-        if (!g->editing) {
-            Str s = {0};
-            line_to_mdc(p, gl->line, g->o, &s);
-            snprintf(line, sizeof line, "MdC: %s!", s.s ? s.s : "");
-            free(s.s);
-            y += draw_wrapped(g, g->small, pad, y, line, blue, maxw, 2, draw) + U(4);
-        }
         BtnSpec b[] = {
             {"< Anterior", A_PREV_SIGN, B_NORMAL}, {"Siguiente >", A_NEXT_SIGN, B_NORMAL},
-            {"Escribir código", A_EDIT, B_NORMAL}, {"Borrar", A_DELETE, B_NORMAL},
+            {"Escribir código", A_EDIT, B_NORMAL}, {"No es un signo", A_DELETE, B_NORMAL},
             {"Unir con el siguiente", A_MERGE, B_NORMAL},
-            {"Ampliar selección >", A_EXTEND, B_NORMAL}, {"Buscar en OpenGlyph", A_SEARCH_SEL, B_NORMAL},
         };
-        y += flow_buttons(g, pad, y, maxw, b, dict_loaded() ? 7 : 5, draw) + U(6);
+        y += flow_buttons(g, pad, y, maxw, b, 5, draw) + U(8);
+
+        /* el renglón (o la columna): sus signos, o sus palabras */
+        y += line_section(g, pad, y, maxw, draw) + U(6);
     } else {
         y += draw_wrapped(g, g->ui, pad, y,
-                          g->mobile ? "Toca un signo para corregirlo. Arrastra para mover la página y pellizca para ampliarla."
-                                    : "Haz clic en un signo (o pulsa Tab) para seleccionarlo.",
+                          g->mobile ? "Toca un signo para corregirlo o buscarlo en el diccionario. Arrastra para mover "
+                                      "la página y pellizca para ampliarla."
+                                    : "Haz clic en un signo (o pulsa Tab) para seleccionarlo; Ctrl+clic añade otro y "
+                                      "Mayús+clic, un tramo del renglón.",
                           black, maxw, 2, draw) + U(6);
     }
     if (!g->mobile)
         y += draw_wrapped(g, g->small, pad, y,
                           "Clic: seleccionar · Tab: siguiente · 1-5: candidato · Intro: escribir código · Supr: borrar · "
                           "M: unir con el siguiente · R: reclasificar · L: aprendizaje · S: guardar MdC · "
-                          "E: ampliar selección · B: buscar la selección · D: diccionario · "
+                          "E: ampliar selección · V: varios · B: buscar la selección · D: diccionario · "
                           "AvPág/RePág: página · rueda/+/-: zoom · F: ajustar · arrastrar: mover · Q: salir",
                           grey, maxw, 3, draw) + U(4);
     return y - y0;
@@ -558,8 +798,13 @@ static void measure(Gui *g, int *ww, int *wh)
     g->panel_h = g->overlay ? 0 : panel(g, *ww, 0, 0);
     if (g->panel_h > 0 || g->inset_bot)
         g->panel_h += g->inset_bot;
+    g->panel_full = g->panel_h;
     if (g->panel_h > *wh / 2)
         g->panel_h = *wh / 2;
+    /* el panel se desplaza si no cabe */
+    float maxs = (float)(g->panel_full - g->panel_h);
+    if (g->pscroll > maxs) g->pscroll = maxs;
+    if (g->pscroll < 0) g->pscroll = 0;
 }
 
 /* ---------- página ---------- */
@@ -738,29 +983,109 @@ static int hit_test(Gui *g, int mx, int my)
     return best;
 }
 
-/* Signos seleccionados (sel y los sel_n-1 siguientes del renglón), en orden de lectura. */
-static int selection(Gui *g, int *out, int max)
+/* Posición de un signo en el orden de lectura de la página. */
+static long reading_rank(Gui *g, int gi)
 {
     Page *p = cur_page(g);
-    if (!p || g->sel < 0)
-        return 0;
-    int *ord = malloc(sizeof(int) * (size_t)p->ng);
-    int m = line_glyph_order(p, p->g[g->sel].line, g->o, ord), n = 0, k = 0;
-    while (k < m && ord[k] != g->sel)
+    int *ord = malloc(sizeof(int) * (size_t)(p->ng ? p->ng : 1));
+    int L = p->g[gi].line, m = line_glyph_order(p, L, g->o, ord), k = 0;
+    while (k < m && ord[k] != gi)
         k++;
-    for (; k < m && n < g->sel_n && n < max; k++)
-        out[n++] = ord[k];
     free(ord);
+    return (long)L * 100000 + k;
+}
+
+static void sel_sort(Gui *g)
+{
+    long rk[MAXSEL];
+    for (int i = 0; i < g->nmsel; i++)
+        rk[i] = reading_rank(g, g->msel[i]);
+    for (int i = 1; i < g->nmsel; i++)
+        for (int j = i; j > 0 && rk[j] < rk[j - 1]; j--) {
+            long t = rk[j]; rk[j] = rk[j - 1]; rk[j - 1] = t;
+            int u = g->msel[j]; g->msel[j] = g->msel[j - 1]; g->msel[j - 1] = u;
+        }
+}
+
+static int sel_has(Gui *g, int gi)
+{
+    for (int i = 0; i < g->nmsel; i++)
+        if (g->msel[i] == gi)
+            return 1;
+    return 0;
+}
+
+static void sel_single(Gui *g, int gi)
+{
+    g->sel = gi;
+    g->nmsel = gi >= 0;
+    g->msel[0] = gi;
+}
+
+static void sel_add(Gui *g, int gi)
+{
+    if (gi < 0 || sel_has(g, gi) || g->nmsel >= MAXSEL)
+        return;
+    if (g->nmsel == 0 && g->sel >= 0 && g->sel != gi)
+        g->msel[g->nmsel++] = g->sel;
+    g->msel[g->nmsel++] = gi;
+    g->sel = gi;
+    sel_sort(g);
+}
+
+static void sel_toggle(Gui *g, int gi)
+{
+    if (gi < 0)
+        return;
+    if (!sel_has(g, gi)) {
+        sel_add(g, gi);
+        return;
+    }
+    int k = 0;
+    for (int i = 0; i < g->nmsel; i++)
+        if (g->msel[i] != gi)
+            g->msel[k++] = g->msel[i];
+    g->nmsel = k;
+    if (g->sel == gi)
+        g->sel = k ? g->msel[k - 1] : -1;
+}
+
+/* Signos seleccionados, en orden de lectura (al menos el signo activo). */
+static int selection(Gui *g, int *out, int max)
+{
+    if (g->sel < 0)
+        return 0;
+    if (g->nmsel == 0) {
+        out[0] = g->sel;
+        return 1;
+    }
+    int n = 0;
+    for (int i = 0; i < g->nmsel && n < max; i++)
+        out[n++] = g->msel[i];
     return n;
 }
 
 static int in_selection(Gui *g, int gi)
 {
-    int s[64], n = selection(g, s, 64);
-    for (int i = 0; i < n; i++)
-        if (s[i] == gi)
-            return 1;
-    return 0;
+    return gi == g->sel || sel_has(g, gi);
+}
+
+/* El signo siguiente al último seleccionado, en su renglón. */
+static int next_in_line(Gui *g)
+{
+    Page *p = cur_page(g);
+    int s[MAXSEL], n = selection(g, s, MAXSEL);
+    if (!p || n == 0)
+        return -1;
+    int last = s[n - 1];
+    int *ord = malloc(sizeof(int) * (size_t)p->ng);
+    int m = line_glyph_order(p, p->g[last].line, g->o, ord), k = 0, r = -1;
+    while (k < m && ord[k] != last)
+        k++;
+    if (k + 1 < m)
+        r = ord[k + 1];
+    free(ord);
+    return r;
 }
 
 /* Lectura del renglón del signo seleccionado (se recalcula sólo si cambian los signos). */
@@ -866,8 +1191,7 @@ static void ensure_visible(Gui *g)
 
 static void select_glyph(Gui *g, int i)
 {
-    g->sel = i;
-    g->sel_n = 1;
+    sel_single(g, i);
     ensure_visible(g);
 }
 
@@ -878,7 +1202,7 @@ static void apply_hit(Gui *g, int i)
     if (i < 0 || i >= g->nhits || g->hits[i].kind != 0)
         return;
     const DictEntry *e = dict_entry(g->hits[i].idx);
-    int s[64], n = selection(g, s, 64);
+    int s[MAXSEL], n = selection(g, s, MAXSEL);
     if (n != e->n || n != g->q_from_sel) {
         snprintf(g->status, sizeof g->status, "Para aplicar una palabra, selecciona tantos signos como tiene (%d).", e->n);
         return;
@@ -891,8 +1215,9 @@ static void apply_hit(Gui *g, int i)
     translit_unicode(e->tr, u, sizeof u);
     snprintf(g->status, sizeof g->status, "Aplicada la palabra %.200s (%d signos).", u, n);
     close_search(g);
-    g->sel = s[0];
-    g->sel_n = n;
+    g->nmsel = 0;
+    for (int k = 0; k < n; k++)
+        sel_add(g, s[k]);
 }
 
 static void assign(Gui *g, int gi, const char *code)
@@ -1022,17 +1347,117 @@ static void do_action(Gui *g, int a)
     case A_SEARCH_SEL: if (g->sel >= 0) open_search(g, 1); break;
     case A_EXTEND:
         if (p && g->sel >= 0) {
-            int s[64], n = selection(g, s, 64);
-            g->sel_n = n + 1;
-            if (selection(g, s, 64) == n) {
-                g->sel_n = n;
+            int nx = next_in_line(g);
+            if (nx < 0) {
                 snprintf(g->status, sizeof g->status, "La selección ya llega al final del renglón.");
+            } else {
+                int keep = g->sel;
+                sel_add(g, nx);
+                g->sel = keep;
             }
         }
         break;
     case A_PREV_PAGE: if (g->cur > 0) load_page(g, g->cur - 1); break;
     case A_NEXT_PAGE: if (g->doc && g->cur + 1 < g->doc->np) load_page(g, g->cur + 1); break;
     case A_FIT: fit_page(g); break;
+    case A_MULTI:
+        g->multi = !g->multi;
+        if (g->multi && g->nmsel == 0 && g->sel >= 0)
+            sel_single(g, g->sel);
+        snprintf(g->status, sizeof g->status, "%s", g->multi
+                 ? "Varios: toca signos para añadirlos a la búsqueda (o arrastra un rectángulo)."
+                 : "Varios desactivado: arrastrar vuelve a mover la página.");
+        break;
+    case A_SEL_BACK:
+        if (g->nmsel > 1) {
+            int last = g->msel[g->nmsel - 1];
+            sel_toggle(g, last);
+            if (g->sel < 0)
+                g->sel = g->msel[g->nmsel - 1];
+            if (g->overlay && g->q_from_sel)
+                open_search(g, 1);   /* la búsqueda sigue a la selección */
+        }
+        break;
+    case A_SEL_CLEAR:
+        if (g->sel >= 0)
+            sel_single(g, g->sel);
+        else
+            sel_single(g, -1);
+        g->multi = 0;
+        break;
+    case A_WORDS:
+        g->words = !g->words;
+        break;
+    case A_LINE_PREV:
+    case A_LINE_NEXT:
+        if (p && g->sel >= 0) {
+            int L = p->g[g->sel].line + (a == A_LINE_NEXT ? 1 : -1);
+            for (; L >= 0 && L < p->nlines; L += a == A_LINE_NEXT ? 1 : -1) {
+                int *ord = malloc(sizeof(int) * (size_t)p->ng);
+                int m = line_glyph_order(p, L, g->o, ord), first = m ? ord[0] : -1;
+                free(ord);
+                if (first >= 0) {
+                    select_glyph(g, first);
+                    break;
+                }
+            }
+        }
+        break;
+    case A_LINE_DIR:
+        if (p && g->sel >= 0) {
+            /* el usuario corrige el sentido de este renglón: se reconoce reflejado */
+            Rect keep = p->g[g->sel].r;
+            int L = p->g[g->sel].line;
+            p->lines[L].rtl = !p->lines[L].rtl;
+            for (int i = 0; i < p->ng; i++)
+                if (p->g[i].alive && p->g[i].line == L)
+                    classify_glyph(p, i, g->ts);
+            page_reorder_lines(p);
+            for (int i = 0; i < p->ng; i++)
+                if (memcmp(&p->g[i].r, &keep, sizeof keep) == 0)
+                    sel_single(g, i);
+            snprintf(g->status, sizeof g->status, "Este %s se lee ahora %s.",
+                     p->lines[p->g[g->sel].line].vertical ? "columna" : "renglón",
+                     p->lines[p->g[g->sel].line].rtl ? "de derecha a izquierda" : "de izquierda a derecha");
+        }
+        break;
+    case A_COPY_CODES:
+    case A_COPY_UNI:
+        if (p && g->sel >= 0) {
+            int s[MAXSEL], n = selection(g, s, MAXSEL);
+            Str out = {0};
+            if (a == A_COPY_CODES && n <= 1) {
+                line_to_mdc(p, p->g[g->sel].line, g->o, &out);
+                str_puts(&out, "!");
+            } else {
+                int *ord = NULL, m = n;
+                if (n <= 1) {   /* el renglón entero */
+                    ord = malloc(sizeof(int) * (size_t)p->ng);
+                    m = line_glyph_order(p, p->g[g->sel].line, g->o, ord);
+                }
+                for (int k = 0; k < m; k++) {
+                    const char *c = p->g[ord ? ord[k] : s[k]].code;
+                    if (a == A_COPY_CODES) {
+                        if (k) str_puts(&out, "-");
+                        str_puts(&out, c[0] ? c : "?");
+                    } else {
+                        uint32_t cp = c[0] ? ts_codepoint(g->ts, c) : 0;
+                        char u[8] = {0};
+                        if (cp)
+                            u[utf8_put(u, cp)] = 0;
+                        str_puts(&out, cp ? u : "?");
+                    }
+                }
+                free(ord);
+            }
+            if (out.s && SDL_SetClipboardText(out.s) == 0)
+                snprintf(g->status, sizeof g->status, "Copiado %s: %.120s%s", a == A_COPY_CODES ? "el MdC" : "en Unicode",
+                         out.s, strlen(out.s) > 120 ? "…" : "");
+            else
+                snprintf(g->status, sizeof g->status, "No se ha podido copiar: %s", SDL_GetError());
+            free(out.s);
+        }
+        break;
     case A_DIR:
         g->o->dir = g->o->dir == DIR_AUTO ? DIR_LTR : g->o->dir == DIR_LTR ? DIR_RTL : DIR_AUTO;
         reprocess(g);
@@ -1083,7 +1508,25 @@ static void do_action(Gui *g, int a)
         }
         break;
     default:
-        if (a >= A_HIT) {
+        if (a >= A_WORD) {   /* palabra del renglón: se seleccionan sus signos */
+            int k = a - A_WORD;
+            if (p && k < g->nwseg) {
+                g->nmsel = 0;
+                g->sel = -1;
+                for (int j = g->wseg_s[k]; j < g->wseg_s[k] + g->wseg_n[k] && j < g->nchip; j++)
+                    sel_add(g, g->chip_g[j]);
+                g->sel = g->nmsel ? g->msel[0] : -1;
+            }
+        } else if (a >= A_CHIP) {   /* signo del renglón */
+            int k = a - A_CHIP;
+            if (p && k < g->nchip) {
+                if (g->multi)
+                    sel_toggle(g, g->chip_g[k]);
+                else
+                    sel_single(g, g->chip_g[k]);
+                ensure_visible(g);
+            }
+        } else if (a >= A_HIT) {
             apply_hit(g, a - A_HIT);
         } else if (a >= A_CAND && a < A_CAND + NCAND && p && g->sel >= 0) {
             int k = a - A_CAND;
@@ -1138,7 +1581,7 @@ static void handle_key(Gui *g, SDL_Keysym ks)
         break;
     case SDLK_ESCAPE:
     case SDLK_AC_BACK:
-        if (g->sel >= 0) { g->sel = -1; g->sel_n = 1; }
+        if (g->sel >= 0) { sel_single(g, -1); g->multi = 0; }
         else g->running = 0;
         break;
     case SDLK_TAB: select_glyph(g, next_glyph(cur_page(g), g->sel, (ks.mod & KMOD_SHIFT) ? -1 : 1)); break;
@@ -1152,6 +1595,8 @@ static void handle_key(Gui *g, SDL_Keysym ks)
     case SDLK_m: do_action(g, A_MERGE); break;
     case SDLK_d: if (dict_loaded()) do_action(g, A_DICT); break;
     case SDLK_e: do_action(g, A_EXTEND); break;
+    case SDLK_v: do_action(g, A_MULTI); break;
+    case SDLK_w: if (dict_loaded()) do_action(g, A_WORDS); break;
     case SDLK_b: if (dict_loaded()) do_action(g, A_SEARCH_SEL); break;
     case SDLK_r: do_action(g, A_RECLASS); break;
     case SDLK_s: do_action(g, A_SAVE); break;
@@ -1304,8 +1749,12 @@ static void handle_event(Gui *g, SDL_Event *e)
         SDL_GetMouseState(&mx, &my);
         mx = (int)(mx * g->ratio);
         my = (int)(my * g->ratio);
+        int ww2, wh2;
+        SDL_GetRendererOutputSize(g->ren, &ww2, &wh2);
         if (g->overlay)
             g->ov_scroll -= e->wheel.y * U(60);
+        else if (my >= wh2 - g->panel_h)
+            g->pscroll -= e->wheel.y * U(60);
         else
             zoom_at(g, e->wheel.y > 0 ? 1.15f : 1 / 1.15f, (float)mx, (float)my);
         break;
@@ -1326,6 +1775,7 @@ static void handle_event(Gui *g, SDL_Event *e)
             g->press_action = button_at(g, e->button.x, e->button.y);
             g->press_in_page = g->press_action == A_NONE && e->button.y >= g->top_h &&
                                e->button.y < wh - g->panel_h;
+            g->press_in_panel = !g->overlay && e->button.y >= wh - g->panel_h;
         } else {
             g->dragging = 1;
         }
@@ -1336,8 +1786,28 @@ static void handle_event(Gui *g, SDL_Event *e)
         } else if (g->press) {
             g->press = 0;
             if (g->press_action != A_NONE) {
-                if (button_at(g, e->button.x, e->button.y) == g->press_action)
+                if (button_at(g, e->button.x, e->button.y) == g->press_action &&
+                    !(g->press_in_panel && g->moved))   /* deslizar el panel no pulsa botones */
                     do_action(g, g->press_action);
+            } else if (g->rdrag) {   /* Varios: rectángulo de selección */
+                g->rdrag = 0;
+                Page *pp = cur_page(g);
+                float ax = (fminf(g->rx0, g->rx1) - g->offx) / g->scale, bx = (fmaxf(g->rx0, g->rx1) - g->offx) / g->scale;
+                float ay = (fminf(g->ry0, g->ry1) - g->offy) / g->scale, by = (fmaxf(g->ry0, g->ry1) - g->offy) / g->scale;
+                int added = 0, keep = g->sel;
+                for (int i = 0; pp && i < pp->ng; i++) {
+                    Glyph *q = &pp->g[i];
+                    float cx = (q->r.x0 + q->r.x1) / 2.0f, cy = (q->r.y0 + q->r.y1) / 2.0f;
+                    if (q->alive && cx >= ax && cx <= bx && cy >= ay && cy <= by && !sel_has(g, i)) {
+                        sel_add(g, i);
+                        added++;
+                    }
+                }
+                if (keep >= 0)
+                    g->sel = keep;
+                else if (g->nmsel)
+                    g->sel = g->msel[0];
+                snprintf(g->status, sizeof g->status, "%d signos añadidos a la selección (%d en total).", added, g->nmsel);
             } else if (g->zoning && g->zdrag) {
                 g->zdrag = 0;
                 g->zoning = 0;
@@ -1350,20 +1820,53 @@ static void handle_event(Gui *g, SDL_Event *e)
                     snprintf(g->status, sizeof g->status, "Zona demasiado pequeña: vuelve a pulsar «Zona».");
                 }
             } else if (g->press_in_page && !g->moved && !g->editing && !g->overlay) {
-                g->sel = hit_test(g, e->button.x, e->button.y);
-                g->sel_n = 1;
+                int hit = hit_test(g, e->button.x, e->button.y);
+                SDL_Keymod km = SDL_GetModState();
+                if (hit >= 0 && (g->multi || (km & KMOD_CTRL) || (km & KMOD_GUI))) {
+                    sel_toggle(g, hit);          /* Varios (o Ctrl+clic): añade o quita */
+                } else if (hit >= 0 && (km & KMOD_SHIFT) && g->sel >= 0 &&
+                           cur_page(g)->g[g->sel].line == cur_page(g)->g[hit].line) {
+                    /* Mayús+clic: todo el tramo del renglón */
+                    Page *pp = cur_page(g);
+                    int *ord = malloc(sizeof(int) * (size_t)pp->ng);
+                    int m = line_glyph_order(pp, pp->g[hit].line, g->o, ord), a = -1, b = -1;
+                    for (int k = 0; k < m; k++) {
+                        if (ord[k] == g->sel) a = k;
+                        if (ord[k] == hit) b = k;
+                    }
+                    if (a > b) { int t = a; a = b; b = t; }
+                    for (int k = a; k >= 0 && k <= b; k++)
+                        sel_add(g, ord[k]);
+                    free(ord);
+                } else if (!g->multi) {
+                    sel_single(g, hit);
+                }
             }
         }
         break;
     case SDL_MOUSEMOTION:
         if (g->pinch || g->ntouch >= 2)
             break;
-        if (g->press && g->press_in_page) {
+        if (g->press && g->press_in_panel) {
+            int dx = e->motion.x - g->press_x, dy = e->motion.y - g->press_y;
+            if (!g->moved && dx * dx + dy * dy > U(8) * U(8))
+                g->moved = 1;
+            if (g->moved)
+                g->pscroll -= e->motion.yrel;
+        } else if (g->press && g->press_in_page) {
             int dx = e->motion.x - g->press_x, dy = e->motion.y - g->press_y;
             if (!g->moved && dx * dx + dy * dy > U(8) * U(8))
                 g->moved = 1;
             if (g->moved && g->overlay) {
                 g->ov_scroll -= e->motion.yrel;
+            } else if (g->moved && g->multi && !g->zoning) {
+                if (!g->rdrag) {
+                    g->rdrag = 1;
+                    g->rx0 = g->press_x;
+                    g->ry0 = g->press_y;
+                }
+                g->rx1 = e->motion.x;
+                g->ry1 = e->motion.y;
             } else if (g->moved && g->zoning) {
                 if (!g->zdrag) {
                     g->zdrag = 1;
@@ -1442,6 +1945,14 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
             SDL_RenderDrawLine(g->ren, x - d * a / 2, y + a / 2, x, y);
         }
     }
+    if (g->rdrag) {
+        SDL_Rect z = {g->rx0 < g->rx1 ? g->rx0 : g->rx1, g->ry0 < g->ry1 ? g->ry0 : g->ry1,
+                      abs(g->rx1 - g->rx0), abs(g->ry1 - g->ry0)};
+        SDL_SetRenderDrawColor(g->ren, 255, 0, 255, 40);
+        SDL_RenderFillRect(g->ren, &z);
+        SDL_SetRenderDrawColor(g->ren, 255, 0, 255, 255);
+        SDL_RenderDrawRect(g->ren, &z);
+    }
     if (g->zoning && g->zdrag) {
         SDL_Rect z = {g->zx0 < g->zx1 ? g->zx0 : g->zx1, g->zy0 < g->zy1 ? g->zy0 : g->zy1,
                       abs(g->zx1 - g->zx0), abs(g->zy1 - g->zy0)};
@@ -1474,7 +1985,7 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
         SDL_Color c = gl->manual ? c_man
                     : gl->score <= g->o->uncertain_thr * 0.75f ? c_ok
                     : gl->score <= g->o->uncertain_thr ? c_mid : c_bad;
-        int insel = i == g->sel || (g->sel_n > 1 && in_selection(g, i));
+        int insel = in_selection(g, i);
         set_color(g, insel ? c_sel : c);
         SDL_RenderDrawRect(g->ren, &r);
         if (insel) {
@@ -1589,16 +2100,32 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
     snprintf(line, sizeof line, "Buscar: %s%s", g->query, g->sedit ? "_" : "");
     int y = y0 + pad;
     int qh = line_h(g->ui) + U(14);
+    if (g->q_from_sel && !g->sedit && qh < U(48))
+        qh = U(48);
     SDL_Rect qb = {pad, y, maxw, qh};
     set_rgb(g, 255, 255, 255);
     SDL_RenderFillRect(g->ren, &qb);
     set_rgb(g, g->sedit ? 30 : 150, g->sedit ? 70 : 150, g->sedit ? 200 : 150);
     SDL_RenderDrawRect(g->ren, &qb);
-    draw_text(g, g->ui, qb.x + U(8), qb.y + U(7), line, blue, qb.w - U(16));
+    if (g->q_from_sel && !g->sedit) {   /* la consulta son signos de la página: se dibujan */
+        int ids[MAXSEL], ni = 0, s[MAXSEL], n = selection(g, s, MAXSEL);
+        Page *p = cur_page(g);
+        for (int i = 0; p && i < n; i++) {
+            int id = p->g[s[i]].code[0] ? sign_id_find(p->g[s[i]].code) : -1;
+            if (id >= 0)
+                ids[ni++] = id;
+        }
+        int w = draw_signs(g, qb.x + U(8), qb.y + U(4), qh - U(8), ids, ni, qb.w / 2, 1);
+        draw_text(g, g->small, qb.x + U(16) + w, qb.y + (qh - line_h(g->small)) / 2, g->query, grey,
+                  qb.w - w - U(24));
+    } else {
+        draw_text(g, g->ui, qb.x + U(8), qb.y + U(7), line, blue, qb.w - U(16));
+    }
     add_button(g, qb, A_DICT_EDIT);
     y += qh + U(6);
-    BtnSpec b[] = {{"Buscar", A_DICT_GO, B_PRIMARY}, {"Cerrar", A_DICT_CLOSE, B_NORMAL}};
-    y += flow_buttons(g, pad, y, maxw, b, 2, 1) + U(6);
+    BtnSpec b[] = {{"Buscar", A_DICT_GO, B_PRIMARY}, {"Cerrar", A_DICT_CLOSE, B_NORMAL},
+                   {"Quitar el último signo", A_SEL_BACK, B_NORMAL}};
+    y += flow_buttons(g, pad, y, maxw, b, g->q_from_sel > 1 && !g->sedit ? 3 : 2, 1) + U(6);
     if (g->q_from_sel)
         snprintf(line, sizeof line, "%d resultados. Toca una palabra de %d signos para aplicarla a la selección.",
                  g->ntotal, g->q_from_sel);
@@ -1705,8 +2232,18 @@ static void render(Gui *g, const char *busy)
         set_rgb(g, 150, 150, 150);
         SDL_RenderDrawLine(g->ren, 0, y1, ww, y1);
         SDL_RenderSetClipRect(g->ren, &pr);
-        panel(g, ww, y1, 1);
+        g->bclip = pr;
+        g->bclip_on = 1;
+        panel(g, ww, y1 - (int)g->pscroll, 1);
+        g->bclip_on = 0;
         SDL_RenderSetClipRect(g->ren, NULL);
+        if (g->panel_full > g->panel_h) {   /* barra de desplazamiento */
+            int th = g->panel_h * g->panel_h / g->panel_full;
+            int ty = y1 + (int)((g->panel_h - th) * g->pscroll / (g->panel_full - g->panel_h));
+            SDL_Rect sb = {ww - U(5), ty, U(4), th};
+            set_rgb(g, 150, 150, 150);
+            SDL_RenderFillRect(g->ren, &sb);
+        }
     }
     if (g->editing)
         draw_editor(g, ww, y0);
@@ -1818,8 +2355,22 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         }
         if (o->screenshot) {   /* modo de prueba del buscador y de la selección múltiple */
             const char *ns = getenv("HIEROOCR_PRUEBA_SELECCION"), *q = getenv("HIEROOCR_PRUEBA_BUSCAR");
-            if (ns && g->sel >= 0)
-                g->sel_n = atoi(ns);
+            if (ns && g->sel >= 0 && g->nmsel <= 1) {
+                g->nmsel = 0;
+                g->msel[g->nmsel++] = g->sel;
+                for (int k = 1; k < atoi(ns); k++) {
+                    int nx = next_in_line(g);
+                    if (nx >= 0) {
+                        int keep = g->sel;
+                        sel_add(g, nx);
+                        g->sel = keep;
+                    }
+                }
+            }
+            if (getenv("HIEROOCR_PRUEBA_PALABRAS"))
+                g->words = 1;
+            if (getenv("HIEROOCR_PRUEBA_VARIOS"))
+                g->multi = 1;
             if (q && !g->overlay) {
                 if (strcmp(q, "seleccion") == 0) {
                     open_search(g, 1);
