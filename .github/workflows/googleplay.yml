@@ -75,7 +75,7 @@ jobs:
           done
           [ $mal = 0 ] || { echo "::error::hay bibliotecas sin alinear a 16 KB"; exit 1; }
           SYM=android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
-          [ -f $SYM ] && cp $SYM aab/ || true
+          [ -f $SYM ] && cp $SYM aab/ || true   # (los símbolos ya van dentro del .aab, en BUNDLE-METADATA)
           ls -la aab
       - uses: actions/upload-artifact@v4
         with:
@@ -88,7 +88,6 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: org.hieroocr.app
           releaseFiles: aab/HieroOCR.aab
-          debugSymbols: aab/native-debug-symbols.zip
           track: ${{ inputs.pista }}
           status: ${{ inputs.estado }}
           whatsNewDirectory: android/play/novedades
