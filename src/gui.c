@@ -323,6 +323,7 @@ static CacheEntry *cached(Gui *g, const char *code, char kind, SDL_Color c)
 
 static int selection(Gui *g, int *out, int max);
 static int in_selection(Gui *g, int gi);
+static void sel_single(Gui *g, int gi);
 static void update_reading(Gui *g);
 static int draw_signs(Gui *g, int x, int y, int h, const int *ids, int n, int maxw, int draw);
 static void draw_button(Gui *g, SDL_Rect r, const char *label, int style);
@@ -832,6 +833,8 @@ static int load_page(Gui *g, int i)
         return -1;
     Page *p = &g->doc->pages[i];
     if (!p->processed) {
+        if (i != g->cur)
+            sel_single(g, -1);   /* la selección es de otra página */
         char msg[96];
         snprintf(msg, sizeof msg, "Reconociendo la página %d...", p->pageno);
         render(g, msg);
@@ -865,7 +868,7 @@ static int load_page(Gui *g, int i)
         return -1;
     }
     g->cur = i;
-    g->sel = -1;
+    sel_single(g, -1);
     g->editing = 0;
     int ncol = 0, nrtl = 0;
     for (int l = 0; l < p->nlines; l++) {
@@ -909,6 +912,13 @@ static void reprocess(Gui *g)
     Page *p = cur_page(g);
     if (!p)
         return;
+    /* la selección apunta a signos de la página que se va a liberar: fuera antes
+     * de nada (load_page dibuja el aviso «Reconociendo...» con el panel) */
+    sel_single(g, -1);
+    g->multi = 0;
+    g->rdrag = 0;
+    g->editing = 0;
+    g->nchip = g->nwseg = 0;
     page_free(p);
     p->processed = 0;
     load_page(g, g->cur);
@@ -940,6 +950,17 @@ static void set_zone_from_screen(Gui *g)
     p->roi = (Rect){(int)x0, (int)y0, (int)x1, (int)y1};
     if (p->roi.x0 < 0) p->roi.x0 = 0;
     if (p->roi.y0 < 0) p->roi.y0 = 0;
+}
+
+/* Rectángulo de zona ya marcado en pantalla: se aplica y se reconoce de nuevo. */
+static void finish_zone(Gui *g)
+{
+    if (g->zx1 - g->zx0 > U(20) && g->zy1 - g->zy0 > U(20)) {
+        set_zone_from_screen(g);
+        reprocess(g);
+    } else {
+        snprintf(g->status, sizeof g->status, "Zona demasiado pequeña: vuelve a pulsar «Zona».");
+    }
 }
 
 static int next_glyph(Page *p, int from, int dir)
@@ -1813,12 +1834,7 @@ static void handle_event(Gui *g, SDL_Event *e)
                 g->zoning = 0;
                 if (g->zx0 > g->zx1) { int t = g->zx0; g->zx0 = g->zx1; g->zx1 = t; }
                 if (g->zy0 > g->zy1) { int t = g->zy0; g->zy0 = g->zy1; g->zy1 = t; }
-                if (g->zx1 - g->zx0 > U(20) && g->zy1 - g->zy0 > U(20)) {
-                    set_zone_from_screen(g);
-                    reprocess(g);
-                } else {
-                    snprintf(g->status, sizeof g->status, "Zona demasiado pequeña: vuelve a pulsar «Zona».");
-                }
+                finish_zone(g);
             } else if (g->press_in_page && !g->moved && !g->editing && !g->overlay) {
                 int hit = hit_test(g, e->button.x, e->button.y);
                 SDL_Keymod km = SDL_GetModState();
@@ -2366,6 +2382,24 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                         g->sel = keep;
                     }
                 }
+            }
+            const char *zp = getenv("HIEROOCR_PRUEBA_ZONA");
+            static int zona_hecha;
+            if (zp && !zona_hecha && g->sel >= 0) {   /* como si se marcara una zona con un signo seleccionado */
+                zona_hecha = 1;
+                do_action(g, A_ZONE);
+                if (sscanf(zp, "%d,%d,%d,%d", &g->zx0, &g->zy0, &g->zx1, &g->zy1) == 4)
+                    finish_zone(g);
+            }
+            static int otras_hechas;
+            if (!otras_hechas && g->sel >= 0 && getenv("HIEROOCR_PRUEBA_REPROCESAR")) {
+                otras_hechas = 1;   /* Sentido y Texto también vuelven a reconocer la página */
+                g->multi = 1;
+                sel_add(g, next_glyph(cur_page(g), g->sel, 1));
+                do_action(g, A_DIR);
+                g->sel = next_glyph(cur_page(g), 0, 1);
+                sel_add(g, next_glyph(cur_page(g), g->sel, 1));
+                do_action(g, A_LAYOUT);
             }
             if (getenv("HIEROOCR_PRUEBA_PALABRAS"))
                 g->words = 1;
