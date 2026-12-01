@@ -223,7 +223,10 @@ typedef struct {
     int  *s, n;                 /* secuencia de signos (ids) */
     char *tr, *tr_u, *trad;     /* transliteración MdC, en Unicode, traducción */
     int   freq, is_sign;        /* apariciones en el corpus; 1 = ficha de signo */
+    int   cat;                  /* GRAM_VERB, GRAM_START o GRAM_OTHER (grammar.c) */
 } DictEntry;
+enum { GRAM_OTHER, GRAM_VERB, GRAM_START };
+int grammar_category(const DictEntry *e);
 typedef struct {
     int   text, line;
     int  *s, n;

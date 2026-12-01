@@ -39,7 +39,7 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT,
+    A_OPEN_TEXT, A_GRAM,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -105,6 +105,7 @@ typedef struct {
     int           nrl, runk, rwords, rgoto;
     int           rq_line[MAXSEL], rq_pos[MAXSEL], nrq;   /* signos del lector elegidos para buscar */
     float         rd_scroll, cl_scroll;
+    int           gram;                   /* marcar inicios de frase (barra roja) y verbos (círculo rojo) */
     int           pick_sec;               /* sección elegida (0: todas) */
     int           panel_full, press_in_panel;
     int           bclip_on;
@@ -351,6 +352,9 @@ static CacheEntry *cached(Gui *g, const char *code, char kind, SDL_Color c)
 static int selection(Gui *g, int *out, int max);
 static int in_selection(Gui *g, int gi);
 static void sel_single(Gui *g, int gi);
+static void red(Gui *g);
+static void mark_grammar(Gui *g, const int *ids, int n, const SDL_Rect *rc, const char *starts,
+                         int vertical, int rtl);
 static void update_reading(Gui *g);
 static int draw_signs(Gui *g, int x, int y, int h, const int *ids, int n, int maxw, int draw);
 static void draw_button(Gui *g, SDL_Rect r, const char *label, int style);
@@ -443,6 +447,8 @@ static int toolbar(Gui *g, int ww, int draw)
         b[n++] = (BtnSpec){"Diccionario", dict_on ? A_DICT_CLOSE : A_DICT, dict_on ? B_ON : B_NORMAL};
         int txt_on = g->corpus_ui && !g->dict_on_top;
         b[n++] = (BtnSpec){"Textos", txt_on ? A_CORPUS_CLOSE : A_CORPUS, txt_on ? B_ON : B_NORMAL};
+        if (has_doc(g) || g->corpus_ui)
+            b[n++] = (BtnSpec){"Frases y verbos", A_GRAM, g->gram ? B_ON : B_NORMAL};
     }
     if (has_doc(g)) {
         if (g->doc->np > 1) {
@@ -659,10 +665,14 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
                 strcat(codes, j > start ? " " : "");
                 strcat(codes, q->code[0] ? q->code : "?");
             }
+            int cat = GRAM_OTHER;
             if (entry >= 0) {
                 const DictEntry *e = dict_entry(entry);
                 translit_unicode(e->tr, tr, sizeof tr);
                 snprintf(trad, sizeof trad, "%.250s", e->trad);
+                cat = e->cat;
+                if (g->gram && cat == GRAM_VERB && strlen(tr) + 10 < sizeof tr)
+                    strcat(tr, "  · verbo");
             }
             int on = 0;
             for (int j = start; j < start + len; j++)
@@ -682,6 +692,17 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
                 rowh = 0;
             }
             int hgt = word_card(g, cx, y, cw, codes, tr, trad, entry >= 0, on, A_WORD + seg, draw);
+            if (draw && g->gram && cat != GRAM_OTHER) {   /* inicio de frase: barra roja; verbo: borde rojo */
+                red(g);
+                if (cat == GRAM_START) {
+                    SDL_Rect bar = {cx, y, U(4), hgt};
+                    SDL_RenderFillRect(g->ren, &bar);
+                } else {
+                    SDL_Rect bo = {cx, y, cw, hgt}, bi = {cx + 1, y + 1, cw - 2, hgt - 2};
+                    SDL_RenderDrawRect(g->ren, &bo);
+                    SDL_RenderDrawRect(g->ren, &bi);
+                }
+            }
             if (hgt > rowh)
                 rowh = hgt;
             cx += cw + U(6);
@@ -701,6 +722,11 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
         free(s.s);
         y += draw_wrapped(g, g->small, x, y, line, blue, maxw, 2, draw) + U(4);
     }
+    if (g->gram && dict_loaded())
+        y += draw_wrapped(g, g->small, x, y,
+                          "En rojo: una barra marca el inicio de una frase y un círculo, un verbo. Es una "
+                          "aproximación a partir del diccionario de OpenGlyph (palabras de dos o más signos).",
+                          (SDL_Color){180, 20, 20, 255}, maxw, 3, draw) + U(4);
     BtnSpec c[] = {{"Copiar códigos", A_COPY_CODES, B_NORMAL}, {"Copiar Unicode", A_COPY_UNI, B_NORMAL}};
     y += flow_buttons(g, x, y, maxw, c, 2, draw);
     (void)black;
@@ -1590,6 +1616,12 @@ static void do_action(Gui *g, int a)
         corpus_list_open(g);
         break;
     case A_RWORDS: g->rwords = !g->rwords; break;
+    case A_GRAM:
+        g->gram = !g->gram;
+        snprintf(g->status, sizeof g->status, "%s", g->gram
+                 ? "En rojo: una barra marca el inicio de una frase y un círculo, un verbo (aproximado)."
+                 : "Sin marcas de frases ni verbos.");
+        break;
     case A_RQ_SEARCH: rq_search(g); break;
     case A_RQ_BACK: if (g->nrq) g->nrq--; break;
     case A_RQ_CLEAR: g->nrq = 0; break;
@@ -2298,6 +2330,126 @@ static void handle_event(Gui *g, SDL_Event *e)
 
 static void set_color(Gui *g, SDL_Color c) { SDL_SetRenderDrawColor(g->ren, c.r, c.g, c.b, c.a); }
 
+
+/* ---------- frases y verbos ---------- */
+
+static void red(Gui *g) { SDL_SetRenderDrawColor(g->ren, 220, 20, 20, 255); }
+
+/* Elipse roja alrededor de r (de dos píxeles de grosor, o tres en pantallas grandes). */
+static void red_ellipse(Gui *g, SDL_Rect r)
+{
+    red(g);
+    float cx = r.x + r.w / 2.0f, cy = r.y + r.h / 2.0f;
+    float rx = r.w / 2.0f + U(5), ry = r.h / 2.0f + U(5);
+    int th = U(2) > 2 ? U(2) : 2;
+    for (int t = 0; t < th; t++) {
+        SDL_FPoint pts[73];
+        for (int k = 0; k <= 72; k++) {
+            float a = (float)k * 6.2831853f / 72;
+            pts[k] = (SDL_FPoint){cx + (rx + t) * cosf(a), cy + (ry + t) * sinf(a)};
+        }
+        SDL_RenderDrawLinesF(g->ren, pts, 73);
+    }
+}
+
+/* Barra roja delante de r: vertical en un renglón (a la izquierda, o a la derecha si
+ * se lee de derecha a izquierda), horizontal encima en una columna. */
+static void red_bar(Gui *g, SDL_Rect r, int vertical, int rtl)
+{
+    red(g);
+    int th = U(3) > 3 ? U(3) : 3, m = U(5);
+    SDL_Rect b;
+    if (vertical)
+        b = (SDL_Rect){r.x - m, r.y - m - th, r.w + 2 * m, th};
+    else
+        b = (SDL_Rect){rtl ? r.x + r.w + m : r.x - m - th, r.y - m, th, r.h + 2 * m};
+    SDL_RenderFillRect(g->ren, &b);
+}
+
+static SDL_Rect rect_union(SDL_Rect a, SDL_Rect b)
+{
+    if (a.w <= 0) return b;
+    SDL_Rect u;
+    SDL_UnionRect(&a, &b, &u);
+    return u;
+}
+
+/* Lee la secuencia con el diccionario y marca, sobre los rectángulos de sus signos,
+ * los verbos (círculo; uno por fila si la palabra salta de fila) y las palabras que
+ * abren frase (barra). starts[k] = 1 fuerza una barra delante del signo k. */
+static void mark_grammar(Gui *g, const int *ids, int n, const SDL_Rect *rc, const char *starts,
+                         int vertical, int rtl)
+{
+    if (!g->gram || !dict_loaded() || n <= 0)
+        return;
+    DictWord w[512];
+    int nw = dict_read(ids, n, w, 512);
+    char *bar = calloc((size_t)n, 1);
+    if (starts)
+        memcpy(bar, starts, (size_t)n);
+    for (int k = 0; k < nw; k++) {
+        const DictEntry *e = dict_entry(w[k].entry);
+        if (e->cat == GRAM_START)
+            bar[w[k].start] = 1;
+        if (e->cat != GRAM_VERB)
+            continue;
+        SDL_Rect u = {0, 0, 0, 0};
+        int row_y = rc[w[k].start].y;
+        for (int j = w[k].start; j < w[k].start + w[k].len && j < n; j++) {
+            if (!vertical && abs(rc[j].y - row_y) > rc[j].h) {   /* la palabra sigue en otra fila */
+                red_ellipse(g, u);
+                u = (SDL_Rect){0, 0, 0, 0};
+                row_y = rc[j].y;
+            }
+            u = rect_union(u, rc[j]);
+        }
+        if (u.w > 0)
+            red_ellipse(g, u);
+    }
+    for (int k = 0; k < n; k++) {
+        if (!bar[k])
+            continue;
+        /* la barra, de la altura de la palabra que empieza ahí */
+        SDL_Rect u = rc[k];
+        for (int q = 0; q < nw; q++)
+            if (w[q].start == k)
+                for (int j = k; j < k + w[q].len && j < n; j++)
+                    if (vertical || abs(rc[j].y - rc[k].y) <= rc[k].h)
+                        u = rect_union(u, rc[j]);
+        if (!vertical) {   /* en el renglón, la barra empieza donde empieza el signo */
+            if (rtl) { u.w = rc[k].x + rc[k].w - u.x; }
+            else { u.w = u.x + u.w - rc[k].x; u.x = rc[k].x; }
+        }
+        red_bar(g, u, vertical, rtl);
+    }
+    free(bar);
+}
+
+/* Las marcas sobre la página reconocida. */
+static void page_grammar(Gui *g, Page *p)
+{
+    if (!g->gram || !dict_loaded())
+        return;
+    int *ids = malloc(sizeof(int) * (size_t)(p->ng ? p->ng : 1)), *gl = malloc(sizeof(int) * (size_t)(p->ng ? p->ng : 1));
+    SDL_Rect *rc = malloc(sizeof(SDL_Rect) * (size_t)(p->ng ? p->ng : 1));
+    char *st = malloc((size_t)(p->ng ? p->ng : 1));
+    for (int L = 0; L < p->nlines; L++) {
+        int n = line_sign_ids(p, L, g->o, ids, gl, p->ng);
+        for (int k = 0; k < n; k++) {
+            const Glyph *q = &p->g[gl[k]];
+            rc[k] = (SDL_Rect){(int)(g->offx + q->r.x0 * g->scale), (int)(g->offy + q->r.y0 * g->scale),
+                               (int)((q->r.x1 - q->r.x0 + 1) * g->scale), (int)((q->r.y1 - q->r.y0 + 1) * g->scale)};
+            /* una rúbrica (texto en rojo, subrayado en la edición) empieza sección */
+            st[k] = q->underlined && (k == 0 || !p->g[gl[k - 1]].underlined);
+        }
+        mark_grammar(g, ids, n, rc, st, p->lines[L].vertical, p->lines[L].rtl);
+    }
+    free(ids);
+    free(gl);
+    free(rc);
+    free(st);
+}
+
 static void draw_page(Gui *g, int ww, int y0, int y1)
 {
     Page *p = cur_page(g);
@@ -2353,6 +2505,7 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
         SDL_RenderDrawRect(g->ren, &z);
     }
     SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_NONE);
+    page_grammar(g, p);
     set_color(g, c_ul);
     for (int u = 0; u < p->nul; u++) {
         int y = (int)(g->offy + p->ul[u].y1 * g->scale) + 1;
@@ -2706,10 +2859,11 @@ static int reader_line(Gui *g, int i, int x, int y, int maxw, int draw)
         return l->hc;
     const SDL_Color black = {20, 20, 20, 255}, grey = {110, 110, 110, 255}, blue = {30, 70, 200, 255},
                     brown = {120, 60, 10, 255};
-    int numw = U(46), sh = U(38), gap = U(4), yy = y + U(6);
+    int numw = U(46), sh = U(38), gap = g->gram ? U(9) : U(4), yy = y + U(10);
     char num[16];
     snprintf(num, sizeof num, "%d", i + 1);
     int x0 = x + numw, cx = x0, rows = 1;
+    SDL_Rect *rc = draw && l->n ? malloc(sizeof(SDL_Rect) * (size_t)l->n) : NULL;
     for (int k = 0; k < l->n; k++) {
         int id = l->s[k], w;
         CacheEntry *e = id >= 0 ? cached(g, sign_code(id), 'H', black) : NULL;
@@ -2742,8 +2896,14 @@ static int reader_line(Gui *g, int i, int x, int y, int maxw, int draw)
             }
             if (k < 1024)
                 add_button(g, cell, A_RSIGN + i * 1024 + k);
+            if (rc)
+                rc[k] = (SDL_Rect){cx, yy + (e ? sh - hh : 0), w, e ? hh : sh};
         }
         cx += w + gap;
+    }
+    if (rc) {   /* frases y verbos */
+        mark_grammar(g, l->s, l->n, rc, NULL, 0, 0);
+        free(rc);
     }
     if (draw) {
         SDL_Rect nr = {x, y + U(6), numw - U(8), sh};
@@ -2838,8 +2998,10 @@ static void draw_reader(Gui *g, int ww, int y0, int y1)
         y += flow_buttons(g, pad, y, maxw, q, dict_loaded() ? 3 : 2, 1) + U(6);
     } else {
         y += draw_wrapped(g, g->small, pad, y,
-                          "Toca signos para buscarlos en el diccionario, o el número de un renglón para "
-                          "elegirlo entero.", grey, maxw, 2, 1) + U(6);
+                          g->gram ? "Toca signos para buscarlos en el diccionario, o el número de un renglón para "
+                                    "elegirlo entero. En rojo: barra = inicio de frase, círculo = verbo (aproximado)."
+                                  : "Toca signos para buscarlos en el diccionario, o el número de un renglón para "
+                                    "elegirlo entero.", grey, maxw, 3, 1) + U(6);
     }
     set_rgb(g, 190, 190, 190);
     SDL_RenderDrawLine(g->ren, 0, y, ww, y);
@@ -3093,6 +3255,7 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
     g->learn = 1;
     g->sel = -1;
     g->running = 1;
+    g->gram = 1;
     g->mobile = platform_is_mobile();
     g->can_open = platform_can_open();
     g->ratio = 1.0f;
