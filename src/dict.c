@@ -423,6 +423,7 @@ int dict_load(const char *dir, const char *exclude)
             e->trad = strdup(f[2]);
             e->is_sign = strcmp(f[3], "signo") == 0;
             e->freq = atoi(f[4]);
+            e->cat = grammar_category(e);
             g_ndic++;
         }
         fclose(fp);
@@ -430,6 +431,15 @@ int dict_load(const char *dir, const char *exclude)
         for (int i = 0; i < g_ndic; i++)
             if (g_dic[i].n <= 12)
                 seq_add(i);
+        /* una grafía con varias entradas: si alguna abre frase (iw «is, are» frente
+         * a iiw «welcome»), la que se usa al leer abre frase */
+        for (int i = 0; i < g_ndic; i++) {
+            if (g_dic[i].cat != GRAM_START || g_dic[i].n > 12)
+                continue;
+            int r = seq_find(g_dic[i].s, g_dic[i].n);
+            if (r >= 0)
+                g_dic[r].cat = GRAM_START;
+        }
     }
 
     /* bigramas del corpus (sin los textos excluidos, para evaluar sin trampas) */

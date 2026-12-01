@@ -25,7 +25,7 @@ mkdir -p "$DEP/pdfium" && tar xzf "$DEP/pdfium.tgz" -C "$DEP/pdfium"
 P=x86_64-w64-mingw32
 INC="-I$DEP/SDL2-$SDL/$P/include/SDL2 -I$DEP/SDL2_image-$IMG/$P/include/SDL2 -I$DEP/SDL2_ttf-$TTF/$P/include/SDL2"
 LIB="-L$DEP/SDL2-$SDL/$P/lib -L$DEP/SDL2_image-$IMG/$P/lib -L$DEP/SDL2_ttf-$TTF/$P/lib"
-SRC="main app image segment layout classify mdc dict train dataset gui"
+SRC="main app image segment layout grammar classify mdc dict train dataset gui"
 
 OUT=HieroOCR
 rm -rf "$OUT" && mkdir -p "$OUT/datos" "$OUT/licencias"
