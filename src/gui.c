@@ -39,7 +39,7 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM,
+    A_OPEN_TEXT, A_GRAM, A_LASSO,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -106,6 +106,9 @@ typedef struct {
     int           rq_line[MAXSEL], rq_pos[MAXSEL], nrq;   /* signos del lector elegidos para buscar */
     float         rd_scroll, cl_scroll;
     int           gram;                   /* marcar inicios de frase (barra roja) y verbos (círculo rojo) */
+    int           lasso, ldrag, nlp, caplp;   /* «Rodear»: trazo a mano alzada alrededor de signos */
+    SDL_FPoint   *lp;
+    int           hits_inside;            /* los resultados son palabras dentro de lo rodeado */
     int           pick_sec;               /* sección elegida (0: todas) */
     int           panel_full, press_in_panel;
     int           bclip_on;
@@ -471,6 +474,7 @@ static int toolbar(Gui *g, int ww, int draw)
                            A_LAYOUT, g->o->layout != LAYOUT_AUTO ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){cp && cp->roi.x1 >= 0 ? "Quitar zona" : g->zoning ? "Marca la zona…" : "Zona",
                            A_ZONE, g->zoning || (cp && cp->roi.x1 >= 0) ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){g->lasso ? "Rodear: sí" : "Rodear", A_LASSO, g->lasso ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->learn ? "Aprender: sí" : "Aprender: no", A_LEARN, g->learn ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
         b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Guardar MdC", A_SAVE, B_NORMAL};
@@ -1210,6 +1214,7 @@ static void update_reading(Gui *g)
 
 static void run_query(Gui *g)
 {
+    g->hits_inside = 0;
     g->nhits = g->ntotal = 0;
     g->ov_scroll = 0;
     if (g->query[0])
@@ -1255,6 +1260,118 @@ static void close_search(Gui *g)
     SDL_StopTextInput();
 }
 
+
+/* ---------- «Rodear»: seleccionar signos dibujando un lazo ---------- */
+
+static void lasso_add(Gui *g, float x, float y)
+{
+    if (g->nlp > 0) {
+        float dx = x - g->lp[g->nlp - 1].x, dy = y - g->lp[g->nlp - 1].y;
+        if (dx * dx + dy * dy < (float)(U(3) * U(3)))
+            return;
+    }
+    if (g->nlp == g->caplp) {
+        if (g->caplp >= 8192)
+            return;
+        g->caplp = g->caplp ? 2 * g->caplp : 256;
+        g->lp = realloc(g->lp, sizeof(SDL_FPoint) * (size_t)g->caplp);
+    }
+    g->lp[g->nlp++] = (SDL_FPoint){x, y};
+}
+
+/* ¿Está (x, y) dentro del lazo (cerrado entre el último punto y el primero)? */
+static int lasso_inside(const Gui *g, float x, float y)
+{
+    int in = 0;
+    for (int i = 0, j = g->nlp - 1; i < g->nlp; j = i++) {
+        SDL_FPoint a = g->lp[i], b = g->lp[j];
+        if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x)
+            in = !in;
+    }
+    return in;
+}
+
+/* Termina el lazo: se seleccionan los signos que quedan dentro (el centro, o la
+ * mayor parte de la caja) y se buscan en el diccionario, en orden de lectura. */
+static void finish_lasso(Gui *g)
+{
+    g->ldrag = 0;
+    Page *p = cur_page(g);
+    if (!p || g->nlp < 3) {
+        g->nlp = 0;
+        return;
+    }
+    int keep_multi = g->multi;
+    g->nmsel = 0;
+    g->sel = -1;
+    for (int i = 0; i < p->ng; i++) {
+        const Glyph *q = &p->g[i];
+        if (!q->alive)
+            continue;
+        float x0 = g->offx + q->r.x0 * g->scale, x1 = g->offx + (q->r.x1 + 1) * g->scale;
+        float y0 = g->offy + q->r.y0 * g->scale, y1 = g->offy + (q->r.y1 + 1) * g->scale;
+        int in = 0;
+        for (int a = 0; a < 3; a++)
+            for (int b = 0; b < 3; b++)
+                in += lasso_inside(g, x0 + (x1 - x0) * (0.2f + 0.3f * a), y0 + (y1 - y0) * (0.2f + 0.3f * b));
+        if (lasso_inside(g, (x0 + x1) / 2, (y0 + y1) / 2) || in >= 5)
+            sel_add(g, i);
+    }
+    g->multi = keep_multi;
+    g->nlp = 0;
+    if (g->nmsel == 0) {
+        snprintf(g->status, sizeof g->status, "No hay ningún signo dentro del trazo: rodéalos del todo.");
+        return;
+    }
+    g->sel = g->msel[0];
+    if (dict_loaded()) {
+        open_search(g, 1);
+        snprintf(g->status, sizeof g->status, "%d signos rodeados: buscándolos en el diccionario.", g->nmsel);
+        if (g->nhits == 0 && g->nmsel > 1) {
+            /* ninguna palabra tiene justo esos signos: las palabras que hay dentro */
+            int ids[MAXSEL], n = 0;
+            for (int i = 0; i < g->nmsel; i++)
+                ids[n++] = p->g[g->msel[i]].code[0] ? sign_id_find(p->g[g->msel[i]].code) : -1;
+            DictWord w[MAXSEL];
+            int nw = dict_read(ids, n, w, MAXSEL);
+            for (int k = 0; k < nw && g->nhits < MAXHITS; k++)
+                g->hits[g->nhits++] = (DictHit){0, w[k].entry, 0, w[k].start};
+            g->ntotal = g->nhits;
+            g->hits_inside = g->nhits > 0;
+        }
+        if (g->nhits == 0 && g->nmsel > 2) {
+            /* ni eso: el tramo seguido más largo que sí aparece en el diccionario o en el corpus */
+            int s[MAXSEL], n = selection(g, s, MAXSEL);
+            for (int len = n - 1; len >= 2; len--)
+                for (int st = 0; st + len <= n; st++) {
+                    char q[512] = "";
+                    for (int k = st; k < st + len; k++) {
+                        const char *c = p->g[s[k]].code[0] ? p->g[s[k]].code : "?";
+                        if (strlen(q) + strlen(c) + 2 < sizeof q) {
+                            if (k > st)
+                                strcat(q, " ");
+                            strcat(q, c);
+                        }
+                    }
+                    int tot = 0;
+                    DictHit tmp[4];
+                    if (dict_search(q, tmp, 4, &tot) > 0) {
+                        g->nmsel = 0;
+                        g->sel = -1;
+                        for (int k = st; k < st + len; k++)
+                            sel_add(g, s[k]);
+                        g->sel = g->msel[0];
+                        open_search(g, 1);
+                        snprintf(g->status, sizeof g->status, "Nada con los %d signos rodeados: se busca el "
+                                 "tramo %s (%d signos).", n, q, len);
+                        return;
+                    }
+                }
+        }
+    } else {
+        snprintf(g->status, sizeof g->status, "%d signos rodeados.", g->nmsel);
+    }
+}
 
 /* ---------- textos: corpus de OpenGlyph y archivos MdC ---------- */
 
@@ -1616,6 +1733,18 @@ static void do_action(Gui *g, int a)
         corpus_list_open(g);
         break;
     case A_RWORDS: g->rwords = !g->rwords; break;
+    case A_LASSO:
+        g->lasso = !g->lasso;
+        g->ldrag = g->nlp = 0;
+        if (g->lasso) {
+            g->zoning = 0;
+            g->multi = 0;
+        }
+        snprintf(g->status, sizeof g->status, "%s", g->lasso
+                 ? "Rodear: dibuja con el dedo, el ratón o el lápiz un círculo alrededor de los signos que "
+                   "quieras buscar en el diccionario. Con dos dedos se sigue moviendo y ampliando la página."
+                 : "Rodear desactivado: arrastrar vuelve a mover la página.");
+        break;
     case A_GRAM:
         g->gram = !g->gram;
         snprintf(g->status, sizeof g->status, "%s", g->gram
@@ -1897,6 +2026,16 @@ static void do_action(Gui *g, int a)
                 g->sedit = 0;
                 SDL_StopTextInput();
                 reader_open_corpus(g, t, k < n ? k : -1);
+            } else if (g->hits_inside && i < g->nhits) {   /* una palabra de dentro del lazo */
+                int s[MAXSEL], n = selection(g, s, MAXSEL), st = g->hits[i].pos;
+                const DictEntry *e = dict_entry(g->hits[i].idx);
+                g->nmsel = 0;
+                g->sel = -1;
+                for (int k = st; k < st + e->n && k < n; k++)
+                    sel_add(g, s[k]);
+                if (g->nmsel)
+                    g->sel = g->msel[0];
+                open_search(g, 1);
             } else {
                 apply_hit(g, i);
             }
@@ -2078,6 +2217,7 @@ static void handle_finger(Gui *g, SDL_Event *e)
         }
         if (g->ntouch >= 2) {
             g->pinch = 1;
+            g->ldrag = g->nlp = 0;   /* dos dedos: se mueve la página, no se dibuja */
             g->moved = 1;   /* ya no es un toque */
         }
     } else if (e->type == SDL_FINGERUP) {
@@ -2205,6 +2345,8 @@ static void handle_event(Gui *g, SDL_Event *e)
                 if (button_at(g, e->button.x, e->button.y) == g->press_action &&
                     !(g->press_in_panel && g->moved))   /* deslizar el panel no pulsa botones */
                     do_action(g, g->press_action);
+            } else if (g->ldrag) {   /* Rodear: el lazo se ha cerrado */
+                finish_lasso(g);
             } else if (g->rdrag) {   /* Varios: rectángulo de selección */
                 g->rdrag = 0;
                 Page *pp = cur_page(g);
@@ -2270,6 +2412,13 @@ static void handle_event(Gui *g, SDL_Event *e)
                 g->moved = 1;
             if (g->moved && g->overlay) {
                 g->ov_scroll -= e->motion.yrel;
+            } else if (g->moved && g->lasso && !g->zoning) {
+                if (!g->ldrag) {
+                    g->ldrag = 1;
+                    g->nlp = 0;
+                    lasso_add(g, (float)g->press_x, (float)g->press_y);
+                }
+                lasso_add(g, (float)e->motion.x, (float)e->motion.y);
             } else if (g->moved && g->multi && !g->zoning) {
                 if (!g->rdrag) {
                     g->rdrag = 1;
@@ -2481,6 +2630,23 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
             SDL_RenderDrawLine(g->ren, x - d * 2 * a, y, x, y);
             SDL_RenderDrawLine(g->ren, x - d * a / 2, y - a / 2, x, y);
             SDL_RenderDrawLine(g->ren, x - d * a / 2, y + a / 2, x, y);
+        }
+    }
+    if (g->ldrag && g->nlp > 1) {   /* el trazo de «Rodear», y su cierre punteado */
+        SDL_SetRenderDrawColor(g->ren, 220, 20, 20, 255);
+        for (int t = -1; t <= 1; t++) {
+            SDL_FPoint *q = malloc(sizeof(SDL_FPoint) * (size_t)g->nlp);
+            for (int k = 0; k < g->nlp; k++)
+                q[k] = (SDL_FPoint){g->lp[k].x + t * 0.7f, g->lp[k].y + t * 0.7f};
+            SDL_RenderDrawLinesF(g->ren, q, g->nlp);
+            free(q);
+        }
+        SDL_FPoint a = g->lp[g->nlp - 1], b = g->lp[0];
+        float len = sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+        for (float d = 0; d < len; d += U(10)) {
+            float t0 = d / len, t1 = fminf(1.0f, (d + U(5)) / len);
+            SDL_RenderDrawLineF(g->ren, a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0,
+                                a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
         }
     }
     if (g->rdrag) {
@@ -3093,7 +3259,10 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
     BtnSpec b[] = {{"Buscar", A_DICT_GO, B_PRIMARY}, {"Cerrar", A_DICT_CLOSE, B_NORMAL},
                    {"Quitar el último signo", A_SEL_BACK, B_NORMAL}};
     y += flow_buttons(g, pad, y, maxw, b, g->q_from_sel > 1 && !g->sedit ? 3 : 2, 1) + U(6);
-    if (g->q_from_sel)
+    if (g->hits_inside)
+        snprintf(line, sizeof line, "Ninguna palabra tiene exactamente estos %d signos. Estas %d palabras están "
+                 "dentro de lo rodeado: toca una para quedarte sólo con sus signos.", g->q_from_sel, g->nhits);
+    else if (g->q_from_sel)
         snprintf(line, sizeof line, "%d resultados. Toca una palabra de %d signos para aplicarla a la selección.",
                  g->ntotal, g->q_from_sel);
     else if (g->query[0])
@@ -3326,6 +3495,23 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 g->scale = (float)atof(z);
                 g->offx = U(20) - s0->r.x0 * g->scale;
                 g->offy = g->top_h + U(40) - s0->r.y0 * g->scale;
+            }
+        }
+        if (o->screenshot && cur_page(g) && cur_page(g)->processed) {   /* prueba de «Rodear» */
+            static int rodear_hecho;
+            const char *rz = getenv("HIEROOCR_PRUEBA_RODEAR");   /* «cx,cy,rx,ry» en pantalla */
+            float cx, cy, rx, ry;
+            if (rz && !rodear_hecho && sscanf(rz, "%f,%f,%f,%f", &cx, &cy, &rx, &ry) == 4) {
+                rodear_hecho = 1;
+                do_action(g, A_LASSO);
+                g->ldrag = 1;
+                g->nlp = 0;
+                for (int k = 0; k < 60; k++) {   /* un círculo a mano: algo irregular y sin cerrar del todo */
+                    float a = 0.3f + k * 6.0f / 60, w = 1.0f + 0.08f * sinf(k * 0.9f);
+                    lasso_add(g, cx + rx * w * cosf(a), cy + ry * w * sinf(a));
+                }
+                if (getenv("HIEROOCR_PRUEBA_RODEAR_FIN"))
+                    finish_lasso(g);
             }
         }
         if (o->screenshot) {   /* modo de prueba de los textos: lista, lector y búsqueda */
