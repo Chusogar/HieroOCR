@@ -117,6 +117,7 @@ typedef struct {
     int         dir;            /* sentido: DIR_AUTO, DIR_LTR o DIR_RTL */
     int         layout;         /* LAYOUT_AUTO, LAYOUT_ROWS o LAYOUT_COLS */
     int         kind;           /* KIND_AUTO, KIND_PAGE (libro impreso) o KIND_INSC (inscripción) */
+    const char *open_text;      /* texto en MdC que la interfaz abre al empezar */
     int         mark_uncertain; /* añadir ++?+s tras los signos dudosos */
     int         no_font;        /* no usar plantillas generadas desde la fuente */
     int         gui;
@@ -222,7 +223,10 @@ typedef struct {
     int  *s, n;                 /* secuencia de signos (ids) */
     char *tr, *tr_u, *trad;     /* transliteración MdC, en Unicode, traducción */
     int   freq, is_sign;        /* apariciones en el corpus; 1 = ficha de signo */
+    int   cat;                  /* GRAM_VERB, GRAM_START o GRAM_OTHER (grammar.c) */
 } DictEntry;
+enum { GRAM_OTHER, GRAM_VERB, GRAM_START };
+int grammar_category(const DictEntry *e);
 typedef struct {
     int   text, line;
     int  *s, n;
@@ -238,6 +242,12 @@ int  corpus_count(void);
 const DictEntry  *dict_entry(int i);
 const CorpusLine *corpus_line(int i);
 const char *corpus_text_name(int t);
+int  corpus_text_count(void);
+int  corpus_text_nlines(int t);
+int  corpus_text_line(int t, int k);
+int  mdc_to_ids(const char *mdc, int *ids, int max, int *unknown);
+int  is_text_file(const char *path);
+int  mdc_file_lines(const char *path, char ***out);
 const char *sign_code(int id);
 int  sign_id_find(const char *code);
 void translit_unicode(const char *mdc, char *out, size_t n);

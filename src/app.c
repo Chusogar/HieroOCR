@@ -224,6 +224,70 @@ int doc_from_files(Doc *d, char **files, int n, int photo, int numbered)
 }
 
 /* Abre un PDF (rasterizándolo con pdftoppm) o una imagen. */
+/* ¿Es un texto en MdC (.mdc, .gly, .txt)? */
+int is_text_file(const char *path)
+{
+    const char *dot = path ? strrchr(path, '.') : NULL;
+    return dot && (strcasecmp(dot, ".mdc") == 0 || strcasecmp(dot, ".gly") == 0 || strcasecmp(dot, ".txt") == 0);
+}
+
+/* Lee un texto en MdC y lo parte en renglones (por «!» y por saltos de línea). */
+int mdc_file_lines(const char *path, char ***out)
+{
+    *out = NULL;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz < 0 || sz > 64L * 1024 * 1024) {
+        fclose(f);
+        return -1;
+    }
+    char *buf = malloc((size_t)sz + 1);
+    size_t got = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    buf[got] = 0;
+    char *t = buf;
+    if ((unsigned char)t[0] == 0xEF && (unsigned char)t[1] == 0xBB && (unsigned char)t[2] == 0xBF)
+        t += 3;   /* BOM */
+    int n = 0, cap = 0;
+    char **lines = NULL;
+    while (*t) {
+        size_t k = strcspn(t, "!\r\n");
+        /* un comentario ++...+s puede contener «!»: no se corta dentro */
+        char *cm = strstr(t, "++");
+        if (cm && cm < t + k) {
+            char *e = strstr(cm + 2, "+s");
+            if (e && e + 2 > t + k)
+                k = (size_t)(e + 2 - t) + strcspn(e + 2, "!\r\n");
+        }
+        char *l = malloc(k + 1);
+        memcpy(l, t, k);
+        l[k] = 0;
+        char *a = l;
+        while (*a == ' ' || *a == '\t' || *a == '-')
+            a++;
+        if (*a) {
+            if (n == cap) {
+                cap = cap ? 2 * cap : 64;
+                lines = realloc(lines, sizeof(char *) * (size_t)cap);
+            }
+            memmove(l, a, strlen(a) + 1);
+            lines[n++] = l;
+        } else {
+            free(l);
+        }
+        t += k;
+        while (*t == '!' || *t == '\r' || *t == '\n')
+            t++;
+    }
+    free(buf);
+    *out = lines;
+    return n;
+}
+
 int doc_open(Doc *d, const char *input, const Options *o)
 {
     memset(d, 0, sizeof *d);

@@ -50,6 +50,46 @@ hieroocr -g moldenke.pdf                         # interfaz para revisar y ense�
    cuadrado se apilan con `:` y los que comparten piso se unen con `*`. Los cuadrados
    se separan con `-`, cada renglón acaba en `!` y cada página en `!!`.
 
+## Frases y verbos
+
+Con **Frases y verbos** (activado por defecto) el texto jeroglífico se marca en rojo,
+en la página reconocida, en el lector de textos y en la vista **Palabras**:
+
+- una **barra roja** delante de la palabra que **abre una frase**: las partículas y
+  palabras que suelen encabezar oración o proposición en egipcio medio (iw, isT, mk,
+  ix, kA, xr, ir «en cuanto a, si», las negaciones nn y bn, los pronombres
+  independientes ink, ntk, ntf, nts, xft «cuando», HAt-sp «año de reinado», HA
+  «ojalá»), y el principio de cada rúbrica (texto en rojo, subrayado en la edición).
+  En un texto de derecha a izquierda la barra va a la derecha; en una columna, encima;
+- un **círculo rojo** alrededor de cada **verbo**.
+
+El diccionario de OpenGlyph no dice qué clase de palabra es cada entrada, así que es una
+aproximación (`src/grammar.c`): es verbo si su traducción (al estilo de Faulkner)
+empieza por un verbo inglés («hear», «give, put», «be strong», «(to) hide»); cuando la
+palabra inglesa también es nombre («work», «praise») decide el determinativo final de la
+grafía (piernas D54, brazo con palo D40, hombre con la mano en la boca A2... = verbo).
+Sólo cuentan las palabras de dos o más signos que el lector encuentra en el diccionario
+(así que verbos escritos con un solo signo, como D36 o D4, no se marcan), y muchas
+frases empiezan directamente por el verbo sin ninguna palabra que lo indique.
+
+## Textos: el corpus de OpenGlyph y archivos MdC
+
+El botón **Textos** abre los **429 textos del corpus de OpenGlyph** (11 374 renglones,
+1117 con traducción), con un buscador por nombre. Cada texto se lee renglón a renglón:
+los signos dibujados, el MdC, la transliteración y la traducción cuando las hay, y con
+**Palabras** la lectura por palabras del diccionario. Tocar signos los pone en una
+barra de búsqueda (el número del renglón lo elige entero) y **Buscar** los busca en el
+diccionario y en el corpus. Al revés también: en los resultados del diccionario, tocar
+un renglón del corpus abre su texto en ese renglón.
+
+También se puede abrir un **texto propio en MdC** (`.mdc`, `.gly` o `.txt`, por ejemplo
+exportado de JSesh): con **Abrir**, arrastrándolo a la ventana, «Abrir con» en el móvil
+o `hieroocr -g texto.mdc`. Se lee igual que los del corpus. El MdC se interpreta con
+tolerancia: códigos Gardiner (`G17`) y fonéticos (`nfr`, `ra`), separadores `- : * &`,
+comentarios `++…+s`, colores `$r $b`, cartuchos `<1 … 2>`, espejos `\`; lo que no se
+reconoce sale como **?**. En la terminal, `hieroocr texto.mdc` escribe cada renglón con
+sus signos y su lectura por palabras.
+
 ## Inscripciones, columnas y sentido de lectura
 
 Si la imagen no parece una página de libro (no salen varios renglones con muchos
@@ -361,7 +401,10 @@ omiten.
 | Ampliar la selección al signo siguiente | E |
 | Buscar la selección en OpenGlyph | B |
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
+| Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
 | Ver el renglón por palabras | botón **Palabras** (W) |
+| Leer un texto del corpus de OpenGlyph o un archivo MdC | botón **Textos** |
+| Marcar inicios de frase (barra roja) y verbos (círculo rojo) | botón **Frases y verbos** |
 | Copiar el renglón o la selección | **Copiar códigos** (MdC) · **Copiar Unicode** (jeroglíficos) |
 | Corregir el sentido de un solo renglón | botón **>> / <<** junto a «Renglón n / m» |
 | Sentido de lectura (auto · >> · <<) | botón **Sentido** |

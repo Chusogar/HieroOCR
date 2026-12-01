@@ -213,6 +213,109 @@ int corpus_count(void) { return g_ncor; }
 const DictEntry *dict_entry(int i) { return &g_dic[i]; }
 const CorpusLine *corpus_line(int i) { return &g_cor[i]; }
 const char *corpus_text_name(int t) { return t >= 0 && t < g_ntext ? g_text_name[t] : "?"; }
+static int token_id(const char *t);
+
+int corpus_text_count(void) { return g_ntext; }
+
+/* Renglones de cada texto, en orden (índices en g_cor). */
+static int *g_tidx, *g_tstart;
+
+static int cmp_tline(const void *a, const void *b)
+{
+    const CorpusLine *x = &g_cor[*(const int *)a], *y = &g_cor[*(const int *)b];
+    if (x->text != y->text)
+        return x->text - y->text;
+    return x->line - y->line;
+}
+
+static void text_index(void)
+{
+    if (g_tidx || g_ntext <= 0)
+        return;
+    g_tidx = malloc(sizeof(int) * (size_t)(g_ncor ? g_ncor : 1));
+    g_tstart = calloc((size_t)g_ntext + 1, sizeof(int));
+    for (int i = 0; i < g_ncor; i++)
+        g_tidx[i] = i;
+    qsort(g_tidx, (size_t)g_ncor, sizeof(int), cmp_tline);
+    for (int i = 0; i < g_ncor; i++)
+        if (g_cor[i].text >= 0 && g_cor[i].text < g_ntext)
+            g_tstart[g_cor[i].text + 1]++;
+    for (int t = 0; t < g_ntext; t++)
+        g_tstart[t + 1] += g_tstart[t];
+}
+
+int corpus_text_nlines(int t)
+{
+    text_index();
+    return g_tstart && t >= 0 && t < g_ntext ? g_tstart[t + 1] - g_tstart[t] : 0;
+}
+
+/* Índice (para corpus_line) del renglón k del texto t. */
+int corpus_text_line(int t, int k)
+{
+    text_index();
+    if (!g_tstart || t < 0 || t >= g_ntext || k < 0 || k >= g_tstart[t + 1] - g_tstart[t])
+        return -1;
+    return g_tidx[g_tstart[t] + k];
+}
+
+/*
+ * MdC tal como lo escribe JSesh u otro programa -> signos. Tolerante: se
+ * saltan comentarios (++...+s, +l...+s), colores ($r, $b), números de
+ * renglón (|1), marcas de cartucho y de serej (<1 ... 2>, <S ... S>),
+ * sombreados (#1234) y espejos (\). Lo que no se reconoce cuenta en
+ * *unknown y deja un -1 en su sitio.
+ */
+int mdc_to_ids(const char *mdc, int *ids, int max, int *unknown)
+{
+    int n = 0;
+    const char *s = mdc;
+    const char *sep = " -:*&\t\r\n()!,;[]{}^";
+    while (*s) {
+        if (s[0] == '+' && s[1] == 's') {
+            s += 2;
+            continue;
+        }
+        if (s[0] == '+' && s[1]) {                          /* ++comentario+s, +ltexto+s */
+            const char *e = strstr(s + 2, "+s");
+            s = e ? e + 2 : s + strlen(s);
+            continue;
+        }
+        if (*s == '<') {                                    /* <1 <S <F <H */
+            s++;
+            for (int k = 0; k < 2 && *s && strchr("SFHsfh0123", *s); k++)
+                s++;
+            continue;
+        }
+        if (*s == '>' || strchr(sep, *s)) {
+            s++;
+            continue;
+        }
+        char tok[64];
+        int k = 0;
+        while (*s && !strchr(sep, *s) && *s != '<' && *s != '>' && k < (int)sizeof tok - 1)
+            tok[k++] = *s++;
+        tok[k] = 0;
+        if (*s == '>' && k <= 2 && strspn(tok, "SFHsfh0123") == (size_t)k)
+            continue;                                       /* 2> S> */
+        if (tok[0] == '$' || tok[0] == '|' || tok[0] == '#' || tok[0] == '"' || tok[0] == '\'' ||
+            strcmp(tok, "..") == 0 || strcmp(tok, ".") == 0 || strcmp(tok, "o") == 0 || strcmp(tok, "O") == 0)
+            continue;
+        char *cut = strpbrk(tok, "\\#");                    /* A1\ G17#12 */
+        if (cut)
+            *cut = 0;
+        if (!tok[0])
+            continue;
+        int id = token_id(tok);
+        if (id == -2)
+            continue;
+        if (id < 0 && unknown)
+            (*unknown)++;
+        if (n < max)
+            ids[n++] = id;
+    }
+    return n;
+}
 
 /* MdC -> transliteración con los signos habituales (ȝ ꞽ ʿ ḥ ḫ ẖ š ḳ ṯ ḏ). */
 void translit_unicode(const char *mdc, char *out, size_t n)
@@ -320,6 +423,7 @@ int dict_load(const char *dir, const char *exclude)
             e->trad = strdup(f[2]);
             e->is_sign = strcmp(f[3], "signo") == 0;
             e->freq = atoi(f[4]);
+            e->cat = grammar_category(e);
             g_ndic++;
         }
         fclose(fp);
@@ -327,6 +431,15 @@ int dict_load(const char *dir, const char *exclude)
         for (int i = 0; i < g_ndic; i++)
             if (g_dic[i].n <= 12)
                 seq_add(i);
+        /* una grafía con varias entradas: si alguna abre frase (iw «is, are» frente
+         * a iiw «welcome»), la que se usa al leer abre frase */
+        for (int i = 0; i < g_ndic; i++) {
+            if (g_dic[i].cat != GRAM_START || g_dic[i].n > 12)
+                continue;
+            int r = seq_find(g_dic[i].s, g_dic[i].n);
+            if (r >= 0)
+                g_dic[r].cat = GRAM_START;
+        }
     }
 
     /* bigramas del corpus (sin los textos excluidos, para evaluar sin trampas) */
