@@ -202,12 +202,14 @@ void platform_pick_file(void)
         panel.canChooseFiles = YES;
         panel.canChooseDirectories = NO;
         panel.allowsMultipleSelection = NO;
-        panel.message = @"Elige una imagen o un PDF con jeroglíficos, o un texto en MdC";
+        panel.message = @"Elige una imagen o un PDF con jeroglíficos, un texto en MdC o un proyecto (.hieroocr)";
         if (@available(macOS 11.0, *)) {
             UTType *mdc = [UTType typeWithFilenameExtension:@"mdc"], *gly = [UTType typeWithFilenameExtension:@"gly"];
             NSMutableArray *types = [NSMutableArray arrayWithObjects:UTTypeImage, UTTypePDF, UTTypePlainText, nil];
             if (mdc) [types addObject:mdc];
             if (gly) [types addObject:gly];
+            UTType *prj = [UTType typeWithFilenameExtension:@"hieroocr"];
+            if (prj) [types addObject:prj];
             panel.allowedContentTypes = types;
         }
         NSWindow *key = [NSApp keyWindow];
@@ -413,8 +415,9 @@ static void import_file(NSURL *url)
             status(@"No se puede copiar el modelo.");
         return;
     }
-    if ([name hasSuffix:@".mdc"] || [name hasSuffix:@".gly"] || [name hasSuffix:@".txt"]) {
-        /* un texto en MdC: se copia con su nombre y se lee */
+    if ([name hasSuffix:@".mdc"] || [name hasSuffix:@".gly"] || [name hasSuffix:@".txt"] ||
+        [name hasSuffix:@".hieroocr"]) {
+        /* un texto en MdC o un proyecto: se copia con su nombre y se lee */
         NSString *dst = [dir stringByAppendingPathComponent:url.lastPathComponent];
         [fm removeItemAtPath:dst error:nil];
         BOOL ok = [fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:dst] error:nil];

@@ -393,7 +393,8 @@ omiten.
 | Unir con el signo siguiente (signo partido) | M |
 | Reclasificar la página con lo aprendido | R |
 | Activar o desactivar el aprendizaje | L |
-| Guardar el MdC de todo el documento | S |
+| Exportar el MdC de todo el documento (con transliteraciones y traducciones) | S · **Exportar MdC** |
+| Guardar el proyecto (.hieroocr) | G · **Guardar proyecto** |
 | Cambiar de página | AvPág / RePág |
 | Zoom / mover / ajustar | rueda o + −, arrastrar o flechas, F |
 | Abrir otro documento | soltar la imagen o el PDF sobre la ventana |
@@ -403,6 +404,7 @@ omiten.
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
 | Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
 | Rodear signos con el dedo, el lápiz o el ratón y buscarlos | botón **Rodear** y dibujar un círculo o una elipse alrededor |
+| Escribir en la página la transliteración y la traducción | tocar una palabra del diccionario con sus signos seleccionados · **Quitar la traducción de la página** |
 | Ver el renglón por palabras | botón **Palabras** (W) |
 | Leer un texto del corpus de OpenGlyph o un archivo MdC | botón **Textos** |
 | Marcar inicios de frase (barra roja) y verbos (círculo rojo) | botón **Frases y verbos** |
@@ -428,6 +430,28 @@ trazo del todo. Si ninguna palabra tiene exactamente esos signos, se muestran la
 palabras que hay dentro de lo rodeado (tocar una se queda sólo con sus signos) o, si
 tampoco, se busca el tramo seguido más largo que sí aparece. Con dos dedos se sigue
 moviendo y ampliando la página.
+
+### Proyectos y exportación
+
+**Guardar proyecto** (en el móvil, **Compartir proyecto**) guarda todo el trabajo en
+un solo archivo `.hieroocr`: las páginas (las imágenes, dentro del archivo), los
+renglones y columnas, los signos con los códigos corregidos, los borrados y uniones,
+la zona elegida, el sentido y las transliteraciones y traducciones escritas en la
+página. Se abre como cualquier documento: **Abrir**, soltarlo en la ventana o
+`hieroocr -g proyecto.hieroocr`. En el escritorio se guarda junto al MdC
+(`proyecto.hieroocr`) o encima del proyecto abierto.
+
+**Exportar MdC** (en el móvil, **Compartir MdC**) escribe el MdC de todas las
+páginas; tras cada palabra traducida añade su transliteración y su traducción como
+texto de JSesh: `M17-N35*Aa1:I9-+tin+s-+lby, so says+s-…`. También desde la línea de
+órdenes: `hieroocr -o texto.mdc proyecto.hieroocr`.
+
+Al tocar una palabra del diccionario con sus signos seleccionados, además de ponerles
+esos códigos, se escribe en la propia página, bajo los jeroglíficos (a su derecha si el
+texto va en columnas), su transliteración en azul y, debajo, su traducción. Una palabra
+nueva sobre los mismos signos sustituye a la anterior, y con un signo de la palabra
+seleccionado se puede quitar con **Quitar la traducción de la página**. Las
+traducciones se pierden si se vuelve a reconocer la página (Zona, Sentido, Texto).
 
 Como en hieroglyphs.ai, bajo el signo hay una **barra de búsqueda** con los signos
 seleccionados dibujados: **Buscar** abre el diccionario y el corpus de OpenGlyph con esa
@@ -460,6 +484,9 @@ de Android.
   HieroOCR no pide permiso de cámara: la foto la hace la aplicación de cámara.
 - **Compartir MdC**: guarda el MdC de todo el documento, lo copia al portapapeles y
   abre el menú de compartir (correo, Drive, Telegram…) con el texto y el fichero.
+- **Compartir proyecto**: guarda el proyecto (`.hieroocr`) y abre el menú de
+  compartir para dejarlo en Archivos, Drive, el correo… Con **Abrir** se vuelve a
+  cargar.
 - Desde otras aplicaciones, **Abrir con** o **Compartir** una imagen o un PDF lo
   lleva a HieroOCR.
 - **Diccionario**: el buscador de OpenGlyph, con el teclado del sistema; y al tocar

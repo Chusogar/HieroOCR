@@ -59,6 +59,11 @@ void platform_share(const char *path, const char *text)
     if (!env)
         return;
     jstring jp = (*env)->NewStringUTF(env, path);
+    if (!text) {   /* un archivo que no es texto (proyecto .hieroocr) */
+        call_java("shareFile", "(Ljava/lang/String;)V", jp);
+        (*env)->DeleteLocalRef(env, jp);
+        return;
+    }
     jstring jt = (*env)->NewStringUTF(env, text);
     call_java("shareText", "(Ljava/lang/String;Ljava/lang/String;)V", jp, jt);
     (*env)->DeleteLocalRef(env, jp);

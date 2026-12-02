@@ -94,7 +94,7 @@ static int search_cli(const char *q)
 static void usage(const char *prog)
 {
     fprintf(stderr,
-        "Uso: %s [opciones] entrada.(pdf|jpg|png|...)\n"
+        "Uso: %s [opciones] entrada.(pdf|jpg|png|...|hieroocr)\n"
         "     %s --entrenar [-D carpeta_fotos] [-L lista.tsv] [-f fuente.ttf] [-m modelo.hmod]\n"
         "     %s --evaluar  [-m modelo.hmod]\n"
         "\n"
@@ -313,8 +313,14 @@ int main(int argc, char **argv)
             return read_mdc_cli(input);
         }
     }
-    if (input && doc_open(&doc, input, &o) != 0)
+    if (input && is_project_file(input)) {   /* proyecto .hieroocr: páginas, signos y traducciones */
+        if (project_load(&doc, &o, &ts, input, NULL, NULL) != 0) {
+            fprintf(stderr, "No se puede abrir el proyecto %s\n", input);
+            return 1;
+        }
+    } else if (input && doc_open(&doc, input, &o) != 0) {
         return 1;
+    }
     for (int i = 0; i < doc.np && zone.x1 >= 0; i++)
         doc.pages[i].roi = zone;
 

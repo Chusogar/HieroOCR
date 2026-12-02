@@ -25,7 +25,7 @@
 #define MAXHITS 120
 
 enum {
-    A_NONE, A_OPEN, A_CAMERA, A_PREV_PAGE, A_NEXT_PAGE, A_FIT, A_LEARN, A_RECLASS, A_SAVE,
+    A_NONE, A_OPEN, A_CAMERA, A_PREV_PAGE, A_NEXT_PAGE, A_FIT, A_LEARN, A_RECLASS, A_SAVE, A_SAVE_PROJ,
     A_PREV_SIGN, A_NEXT_SIGN, A_EDIT, A_DELETE, A_MERGE, A_EDIT_OK, A_EDIT_CANCEL,
     A_DICT, A_DICT_CLOSE, A_DICT_EDIT, A_DICT_GO, A_EXTEND, A_SEARCH_SEL,
     A_DIR, A_LAYOUT, A_ZONE,
@@ -39,11 +39,13 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
 };
+static int annot_at(Page *p, int gi);
+
 enum { B_NORMAL, B_PRIMARY, B_ON, B_LABEL };
 
 typedef struct { char key[CODE_LEN + 4]; SDL_Texture *t; int w, h; SDL_Rect src; } CacheEntry;
@@ -477,7 +479,8 @@ static int toolbar(Gui *g, int ww, int draw)
         b[n++] = (BtnSpec){g->lasso ? "Rodear: sí" : "Rodear", A_LASSO, g->lasso ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->learn ? "Aprender: sí" : "Aprender: no", A_LEARN, g->learn ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
-        b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Guardar MdC", A_SAVE, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? "Compartir proyecto" : "Guardar proyecto", A_SAVE_PROJ, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Exportar MdC", A_SAVE, B_NORMAL};
     }
     int pad = U(6), top = g->inset_top;
     int h = n ? flow_buttons(g, pad, pad + top, ww - 2 * pad, b, n, 0) + 2 * pad + top : top;
@@ -767,6 +770,13 @@ static int panel(Gui *g, int ww, int y0, int draw)
                  gl->manual ? " · corregido" : "", gl->underlined ? " · subrayado" : "");
         y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, draw) + U(4);
 
+        int ai = annot_at(p, g->sel);
+        if (ai >= 0) {   /* la traducción puesta en la página para este signo */
+            snprintf(line, sizeof line, "En la página: %s — %s", p->an[ai].tr, p->an[ai].trad);
+            y += draw_wrapped(g, g->small, pad, y, line, (SDL_Color){20, 60, 190, 255}, maxw, 2, draw) + U(4);
+            BtnSpec qa[] = {{"Quitar la traducción de la página", A_ANNOT_DEL, B_NORMAL}};
+            y += flow_buttons(g, pad, y, maxw, qa, 1, draw) + U(6);
+        }
         /* barra de búsqueda: los signos seleccionados, dibujados, como en hieroglyphs.ai */
         y += query_bar(g, pad, y, maxw, draw) + U(6);
 
@@ -778,7 +788,7 @@ static int panel(Gui *g, int ww, int y0, int draw)
                 y += draw_wrapped(g, g->ui, pad, y, line, brown, maxw, 2, draw) + U(2);
             }
             if (g->rd_text[0] && !g->words) {
-                snprintf(line, sizeof line, "Lectura: %s", g->rd_text);
+                snprintf(line, sizeof line, "Lectura: %.400s", g->rd_text);
                 y += draw_wrapped(g, g->small, pad, y, line, brown, maxw, 2, draw) + U(4);
             }
         }
@@ -1586,8 +1596,40 @@ static void apply_hit(Gui *g, int i)
     char u[256];
     translit_unicode(e->tr, u, sizeof u);
     snprintf(g->status, sizeof g->status, "Aplicada la palabra %.200s (%d signos).", u, n);
+    /* y se escribe en la página, bajo los jeroglíficos: transliteración y traducción */
+    Page *p = cur_page(g);
+    Rect r = p->g[s[0]].r;
+    for (int k = 1; k < n; k++) {
+        Rect q = p->g[s[k]].r;
+        if (q.x0 < r.x0) r.x0 = q.x0;
+        if (q.y0 < r.y0) r.y0 = q.y0;
+        if (q.x1 > r.x1) r.x1 = q.x1;
+        if (q.y1 > r.y1) r.y1 = q.y1;
+    }
+    int k = 0;   /* la nueva sustituye a las que tapaba */
+    for (int i = 0; i < p->nan; i++) {
+        Rect a = p->an[i].r;
+        int ix = (r.x1 < a.x1 ? r.x1 : a.x1) - (r.x0 > a.x0 ? r.x0 : a.x0);
+        int iy = (r.y1 < a.y1 ? r.y1 : a.y1) - (r.y0 > a.y0 ? r.y0 : a.y0);
+        long inter = ix > 0 && iy > 0 ? (long)ix * iy : 0;
+        long sa = (long)(a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1), sr = (long)(r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+        if (inter * 10 <= 3 * (sa < sr ? sa : sr))
+            p->an[k++] = p->an[i];
+    }
+    p->nan = k;
+    Annot *na = realloc(p->an, sizeof(Annot) * (size_t)(p->nan + 1));
+    if (na) {
+        p->an = na;
+        Annot *an = &p->an[p->nan++];
+        an->r = r;
+        an->line = p->g[s[0]].line;
+        snprintf(an->mdc, sizeof an->mdc, "%.159s", e->tr);
+        snprintf(an->tr, sizeof an->tr, "%.159s", u);
+        snprintf(an->trad, sizeof an->trad, "%s", e->trad);
+    }
     close_search(g);
     g->nmsel = 0;
+    g->sel = -1;   /* assign() ha avanzado al signo siguiente: que no entre en la selección */
     for (int k = 0; k < n; k++)
         sel_add(g, s[k]);
 }
@@ -1643,10 +1685,55 @@ static void save_mdc(Gui *g)
     } else {
         fputs(out.s ? out.s : "", f);
         fclose(f);
-        snprintf(g->status, sizeof g->status, "MdC guardado en %s (%zu bytes).", path, out.n);
+        int nt = 0;
+        for (int i = 0; i < g->doc->np; i++)
+            nt += g->doc->pages[i].nan;
+        snprintf(g->status, sizeof g->status, "MdC guardado en %s (%zu bytes%s).", path, out.n,
+                 nt ? ", con transliteraciones (+t) y traducciones (+l)" : "");
         platform_share(path, out.s ? out.s : "");
     }
     free(out.s);
+}
+
+/* Todo en un archivo .hieroocr: páginas, signos corregidos y traducciones. */
+static void save_project(Gui *g)
+{
+    if (!has_doc(g))
+        return;
+    char path[1100];
+    project_path(g->doc, platform_mdc_path(g->o), g->mobile, path, sizeof path);
+    render(g, "Guardando el proyecto...");
+    if (project_save(g->doc, g->o, path) != 0) {
+        snprintf(g->status, sizeof g->status, "No se puede guardar el proyecto en %.400s", path);
+        return;
+    }
+    if (!g->mobile)
+        snprintf(g->doc->src, sizeof g->doc->src, "%s", path);
+    snprintf(g->status, sizeof g->status, "Proyecto guardado en %.400s", path);
+    platform_share(path, NULL);
+}
+
+static void project_progress(void *ud, int i, int n)
+{
+    char msg[96];
+    snprintf(msg, sizeof msg, "Abriendo el proyecto: página %d de %d...", i + 1, n);
+    render((Gui *)ud, msg);
+}
+
+static void open_project(Gui *g, const char *path)
+{
+    Doc nd;
+    render(g, "Abriendo el proyecto...");
+    if (project_load(&nd, g->o, g->ts, path, project_progress, g) != 0) {
+        snprintf(g->status, sizeof g->status, "No se puede abrir el proyecto %.400s", path);
+        return;
+    }
+    replace_doc(g, &nd);
+    int nt = 0;
+    for (int i = 0; i < g->doc->np; i++)
+        nt += g->doc->pages[i].nan;
+    snprintf(g->status, sizeof g->status, "Proyecto abierto: %d página%s, %d traducci%s.", g->doc->np,
+             g->doc->np == 1 ? "" : "s", nt, nt == 1 ? "ón" : "ones");
 }
 
 /* Tras cambiar de modelo los índices de los candidatos ya no valen: se reclasifica
@@ -1744,6 +1831,15 @@ static void do_action(Gui *g, int a)
                  ? "Rodear: dibuja con el dedo, el ratón o el lápiz un círculo alrededor de los signos que "
                    "quieras buscar en el diccionario. Con dos dedos se sigue moviendo y ampliando la página."
                  : "Rodear desactivado: arrastrar vuelve a mover la página.");
+        break;
+    case A_ANNOT_DEL:
+        if (p && g->sel >= 0) {
+            int ai = annot_at(p, g->sel);
+            if (ai >= 0) {
+                p->an[ai] = p->an[--p->nan];
+                snprintf(g->status, sizeof g->status, "Traducción quitada de la página.");
+            }
+        }
         break;
     case A_GRAM:
         g->gram = !g->gram;
@@ -1920,6 +2016,7 @@ static void do_action(Gui *g, int a)
         break;
     case A_RECLASS: reclassify(g); break;
     case A_SAVE: save_mdc(g); break;
+    case A_SAVE_PROJ: save_project(g); break;
     case A_PREV_SIGN: select_glyph(g, next_glyph(p, g->sel, -1)); break;
     case A_NEXT_SIGN: select_glyph(g, next_glyph(p, g->sel, 1)); break;
     case A_EDIT: start_edit(g); break;
@@ -2149,6 +2246,7 @@ static void handle_key(Gui *g, SDL_Keysym ks)
     case SDLK_b: if (dict_loaded()) do_action(g, A_SEARCH_SEL); break;
     case SDLK_r: do_action(g, A_RECLASS); break;
     case SDLK_s: do_action(g, A_SAVE); break;
+    case SDLK_g: do_action(g, A_SAVE_PROJ); break;
     case SDLK_f: do_action(g, A_FIT); break;
     case SDLK_l: do_action(g, A_LEARN); break;
     case SDLK_o: if (g->can_open) do_action(g, A_OPEN); break;
@@ -2175,6 +2273,10 @@ static void handle_request(Gui *g, Request *r)
     case REQ_DOCUMENT:
     case REQ_PHOTO: {
         Doc nd;
+        if (r->kind == REQ_DOCUMENT && r->n == 1 && is_project_file(r->files[0])) {
+            open_project(g, r->files[0]);
+            break;
+        }
         if (r->kind == REQ_DOCUMENT && r->n == 1 && is_text_file(r->files[0])) {
             reader_open_file(g, r->files[0]);
             break;
@@ -2290,7 +2392,9 @@ static void handle_event(Gui *g, SDL_Event *e)
         char msg[160];
         snprintf(msg, sizeof msg, "Abriendo %s...", e->drop.file);
         render(g, msg);
-        if (is_text_file(e->drop.file))
+        if (is_project_file(e->drop.file))
+            open_project(g, e->drop.file);
+        else if (is_text_file(e->drop.file))
             reader_open_file(g, e->drop.file);
         else if (doc_open(&nd, e->drop.file, g->o) == 0)
             replace_doc(g, &nd);
@@ -2599,6 +2703,63 @@ static void page_grammar(Gui *g, Page *p)
     free(st);
 }
 
+
+/* Traducciones escritas en la página: bajo la palabra (o a su lado, en columnas), la
+ * transliteración y debajo la traducción, sobre un fondo claro para que se lean. */
+static void draw_annots(Gui *g, Page *p)
+{
+    const SDL_Color blue = {20, 60, 190, 255}, black = {20, 20, 20, 255};
+    SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_BLEND);
+    for (int i = 0; i < p->nan; i++) {
+        const Annot *a = &p->an[i];
+        SDL_Rect sr = {(int)(g->offx + a->r.x0 * g->scale), (int)(g->offy + a->r.y0 * g->scale),
+                       (int)((a->r.x1 - a->r.x0 + 1) * g->scale), (int)((a->r.y1 - a->r.y0 + 1) * g->scale)};
+        const Line *ln = a->line >= 0 && a->line < p->nlines ? &p->lines[a->line] : NULL;
+        int vertical = ln && ln->vertical, rtl = ln && ln->rtl;
+        int w = sr.w > U(170) ? sr.w : U(170), pad = U(4);
+        int h1 = draw_wrapped(g, g->ui, 0, 0, a->tr, blue, w, 2, 0);
+        int h2 = a->trad[0] ? draw_wrapped(g, g->small, 0, 0, a->trad, black, w, 3, 0) : 0;
+        int x, y;
+        if (vertical) {
+            x = sr.x + sr.w + U(8);
+            y = sr.y;
+        } else {
+            x = rtl ? sr.x + sr.w - w : sr.x;
+            y = sr.y + sr.h + U(6);
+        }
+        SDL_Rect box = {x - pad, y - pad, w + 2 * pad, h1 + h2 + 2 * pad};
+        SDL_SetRenderDrawColor(g->ren, 255, 255, 250, 225);
+        SDL_RenderFillRect(g->ren, &box);
+        SDL_SetRenderDrawColor(g->ren, 90, 120, 200, 255);
+        SDL_RenderDrawRect(g->ren, &box);
+        /* una llave bajo los signos que traduce */
+        if (vertical) {
+            SDL_RenderDrawLine(g->ren, sr.x + sr.w + U(3), sr.y, sr.x + sr.w + U(3), sr.y + sr.h);
+        } else {
+            int yb = sr.y + sr.h + U(2);
+            SDL_RenderDrawLine(g->ren, sr.x, yb, sr.x + sr.w, yb);
+            SDL_RenderDrawLine(g->ren, sr.x, yb, sr.x, yb - U(4));
+            SDL_RenderDrawLine(g->ren, sr.x + sr.w, yb, sr.x + sr.w, yb - U(4));
+        }
+        draw_wrapped(g, g->ui, x, y, a->tr, blue, w, 2, 1);
+        if (h2)
+            draw_wrapped(g, g->small, x, y + h1, a->trad, black, w, 3, 1);
+    }
+    SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_NONE);
+}
+
+/* Traducción puesta en la página que contiene el signo (-1 si ninguna). */
+static int annot_at(Page *p, int gi)
+{
+    int cx = (p->g[gi].r.x0 + p->g[gi].r.x1) / 2, cy = (p->g[gi].r.y0 + p->g[gi].r.y1) / 2;
+    for (int i = p->nan - 1; i >= 0; i--) {
+        Rect r = p->an[i].r;
+        if (cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1)
+            return i;
+    }
+    return -1;
+}
+
 static void draw_page(Gui *g, int ww, int y0, int y1)
 {
     Page *p = cur_page(g);
@@ -2632,6 +2793,7 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
             SDL_RenderDrawLine(g->ren, x - d * a / 2, y + a / 2, x, y);
         }
     }
+    draw_annots(g, p);
     if (g->ldrag && g->nlp > 1) {   /* el trazo de «Rodear», y su cierre punteado */
         SDL_SetRenderDrawColor(g->ren, 220, 20, 20, 255);
         for (int t = -1; t <= 1; t++) {
@@ -3598,6 +3760,29 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                     run_query(g);
                     g->sedit = 0;
                 }
+            }
+            static int trad_hecha;   /* elegir la primera palabra que encaja: se escribe en la página */
+            const char *tp = getenv("HIEROOCR_PRUEBA_TRADUCCION");
+            if (tp && !trad_hecha && g->sel >= 0) {   /* p. ej. "M17 N35": esos códigos en la selección */
+                trad_hecha = 1;
+                int s[MAXSEL], n = selection(g, s, MAXSEL), k = 0;
+                char cp[128], *sv = NULL;
+                snprintf(cp, sizeof cp, "%s", tp);
+                for (char *t = strtok_r(cp, " ", &sv); t && k < n; t = strtok_r(NULL, " ", &sv))
+                    snprintf(cur_page(g)->g[s[k++]].code, CODE_LEN, "%s", t);
+                open_search(g, 1);
+                for (int i = 0; i < g->nhits; i++)
+                    if (g->hits[i].kind == 0 && dict_entry(g->hits[i].idx)->n == g->q_from_sel) {
+                        apply_hit(g, i);
+                        break;
+                    }
+            }
+            const char *gp = getenv("HIEROOCR_PRUEBA_GUARDAR");   /* guardar el proyecto ahí */
+            static int guardado;
+            if (gp && !guardado && has_doc(g)) {
+                guardado = 1;
+                if (project_save(g->doc, g->o, gp) != 0)
+                    fprintf(stderr, "No se puede guardar %s\n", gp);
             }
         }
         render(g, NULL);

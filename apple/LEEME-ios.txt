@@ -20,3 +20,5 @@ Uso: «Abrir» ofrece la Fototeca o Archivos (imagen, PDF o un modelo .hmod);
 reconocer (7, 71-92, 71- o 3,5,7-9). Desde otras apps, «Compartir > HieroOCR»
 también abre el archivo. «Compartir MdC» manda el texto donde quieras; el
 último MdC y el registro quedan en Archivos > En mi iPhone > HieroOCR.
+«Compartir proyecto» guarda todo (páginas, signos y traducciones) en un
+archivo .hieroocr, que se vuelve a abrir con «Abrir > Archivos».
