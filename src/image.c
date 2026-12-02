@@ -653,19 +653,23 @@ static int list_png(const char *dir, char ***files)
     return n;
 }
 
-/* Carpeta temporal nueva (sin mkdtemp, que no existe en Windows). */
-static int make_tmpdir(char tmpdir[512])
+/* Carpeta temporal nueva (sin mkdtemp, que no existe en Windows). Si no hay
+ * carpeta temporal escribible (Android, iOS), en la carpeta actual. */
+int tmpdir_create(char tmpdir[512])
 {
     const char *t = getenv("TMPDIR");
     if (!t || !*t) t = getenv("TEMP");
     if (!t || !*t) t = getenv("TMP");
     if (!t || !*t) t = "/tmp";
     static unsigned seq;
-    for (int i = 0; i < 1000; i++) {
-        snprintf(tmpdir, 512, "%s/hieroocr-%u-%u-%u", t, (unsigned)SDL_GetTicks(), (unsigned)rand() % 100000u, seq++);
-        if (MKDIR(tmpdir) == 0)
-            return 0;
-    }
+    const char *bases[] = {t, "."};
+    for (int b = 0; b < 2; b++)
+        for (int i = 0; i < 50; i++) {
+            snprintf(tmpdir, 512, "%s/hieroocr-%u-%u-%u", bases[b], (unsigned)SDL_GetTicks(),
+                     (unsigned)rand() % 100000u, seq++);
+            if (MKDIR(tmpdir) == 0)
+                return 0;
+        }
     tmpdir[0] = 0;
     return -1;
 }
@@ -903,7 +907,7 @@ int pdf_render(const char *pdf, int dpi, const char *pages, char tmpdir[512], ch
             return -1;
         }
     }
-    if (make_tmpdir(tmpdir) != 0) {
+    if (tmpdir_create(tmpdir) != 0) {
         perror("carpeta temporal");
         return -1;
     }

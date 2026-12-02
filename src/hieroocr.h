@@ -35,6 +35,7 @@ typedef struct { int y0, y1; } Band;
 typedef struct {
     Rect  r;                    /* caja que ocupan los signos */
     int   line;
+    char  mdc[160];             /* transliteración en MdC (A, i, H, x...) */
     char  tr[160];              /* transliteración (Unicode) */
     char  trad[320];            /* traducción */
 } Annot;
@@ -153,6 +154,7 @@ typedef struct {
     Page *pages;
     int   np;
     char  tmpdir[512];
+    char  src[1024];            /* proyecto (.hieroocr) del que viene, si es el caso */
 } Doc;
 
 /* Petición que llega a la interfaz desde fuera (selector de archivos, cámara...). */
@@ -175,6 +177,7 @@ int  pdf_render(const char *pdf, int dpi, const char *pages, char tmpdir[512], c
 int  parse_page_ranges(const char *spec, int (*ranges)[2], int max);
 int  page_number_from_path(const char *path);
 void tmpdir_remove(const char *dir);
+int  tmpdir_create(char tmpdir[512]);
 
 /* segment.c */
 int  page_segment(Page *p, const Options *o);
@@ -276,6 +279,13 @@ int  line_glyph_order(const Page *p, int line, const Options *o, int *out);
 void str_puts(Str *s, const char *t);
 void line_to_mdc(const Page *p, int line, const Options *o, Str *out);
 void page_to_mdc(const Page *p, const Options *o, Str *out, int last_page);
+
+/* project.c: proyectos .hieroocr (páginas, signos y traducciones) */
+int  is_project_file(const char *path);
+int  project_save(const Doc *d, const Options *o, const char *path);
+int  project_load(Doc *d, Options *o, const TemplateSet *ts, const char *path,
+                  void (*progress)(void *ud, int i, int n), void *ud);
+void project_path(const Doc *d, const char *mdc_path, int mobile, char *out, size_t n);
 
 /* gui.c */
 int      gui_run(Doc *doc, Options *o, TemplateSet *ts);

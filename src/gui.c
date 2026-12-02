@@ -25,7 +25,7 @@
 #define MAXHITS 120
 
 enum {
-    A_NONE, A_OPEN, A_CAMERA, A_PREV_PAGE, A_NEXT_PAGE, A_FIT, A_LEARN, A_RECLASS, A_SAVE,
+    A_NONE, A_OPEN, A_CAMERA, A_PREV_PAGE, A_NEXT_PAGE, A_FIT, A_LEARN, A_RECLASS, A_SAVE, A_SAVE_PROJ,
     A_PREV_SIGN, A_NEXT_SIGN, A_EDIT, A_DELETE, A_MERGE, A_EDIT_OK, A_EDIT_CANCEL,
     A_DICT, A_DICT_CLOSE, A_DICT_EDIT, A_DICT_GO, A_EXTEND, A_SEARCH_SEL,
     A_DIR, A_LAYOUT, A_ZONE,
@@ -479,7 +479,8 @@ static int toolbar(Gui *g, int ww, int draw)
         b[n++] = (BtnSpec){g->lasso ? "Rodear: sí" : "Rodear", A_LASSO, g->lasso ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->learn ? "Aprender: sí" : "Aprender: no", A_LEARN, g->learn ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
-        b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Guardar MdC", A_SAVE, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? "Compartir proyecto" : "Guardar proyecto", A_SAVE_PROJ, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Exportar MdC", A_SAVE, B_NORMAL};
     }
     int pad = U(6), top = g->inset_top;
     int h = n ? flow_buttons(g, pad, pad + top, ww - 2 * pad, b, n, 0) + 2 * pad + top : top;
@@ -1622,6 +1623,7 @@ static void apply_hit(Gui *g, int i)
         Annot *an = &p->an[p->nan++];
         an->r = r;
         an->line = p->g[s[0]].line;
+        snprintf(an->mdc, sizeof an->mdc, "%.159s", e->tr);
         snprintf(an->tr, sizeof an->tr, "%.159s", u);
         snprintf(an->trad, sizeof an->trad, "%s", e->trad);
     }
@@ -1683,10 +1685,55 @@ static void save_mdc(Gui *g)
     } else {
         fputs(out.s ? out.s : "", f);
         fclose(f);
-        snprintf(g->status, sizeof g->status, "MdC guardado en %s (%zu bytes).", path, out.n);
+        int nt = 0;
+        for (int i = 0; i < g->doc->np; i++)
+            nt += g->doc->pages[i].nan;
+        snprintf(g->status, sizeof g->status, "MdC guardado en %s (%zu bytes%s).", path, out.n,
+                 nt ? ", con transliteraciones (+t) y traducciones (+l)" : "");
         platform_share(path, out.s ? out.s : "");
     }
     free(out.s);
+}
+
+/* Todo en un archivo .hieroocr: páginas, signos corregidos y traducciones. */
+static void save_project(Gui *g)
+{
+    if (!has_doc(g))
+        return;
+    char path[1100];
+    project_path(g->doc, platform_mdc_path(g->o), g->mobile, path, sizeof path);
+    render(g, "Guardando el proyecto...");
+    if (project_save(g->doc, g->o, path) != 0) {
+        snprintf(g->status, sizeof g->status, "No se puede guardar el proyecto en %.400s", path);
+        return;
+    }
+    if (!g->mobile)
+        snprintf(g->doc->src, sizeof g->doc->src, "%s", path);
+    snprintf(g->status, sizeof g->status, "Proyecto guardado en %.400s", path);
+    platform_share(path, NULL);
+}
+
+static void project_progress(void *ud, int i, int n)
+{
+    char msg[96];
+    snprintf(msg, sizeof msg, "Abriendo el proyecto: página %d de %d...", i + 1, n);
+    render((Gui *)ud, msg);
+}
+
+static void open_project(Gui *g, const char *path)
+{
+    Doc nd;
+    render(g, "Abriendo el proyecto...");
+    if (project_load(&nd, g->o, g->ts, path, project_progress, g) != 0) {
+        snprintf(g->status, sizeof g->status, "No se puede abrir el proyecto %.400s", path);
+        return;
+    }
+    replace_doc(g, &nd);
+    int nt = 0;
+    for (int i = 0; i < g->doc->np; i++)
+        nt += g->doc->pages[i].nan;
+    snprintf(g->status, sizeof g->status, "Proyecto abierto: %d página%s, %d traducci%s.", g->doc->np,
+             g->doc->np == 1 ? "" : "s", nt, nt == 1 ? "ón" : "ones");
 }
 
 /* Tras cambiar de modelo los índices de los candidatos ya no valen: se reclasifica
@@ -1969,6 +2016,7 @@ static void do_action(Gui *g, int a)
         break;
     case A_RECLASS: reclassify(g); break;
     case A_SAVE: save_mdc(g); break;
+    case A_SAVE_PROJ: save_project(g); break;
     case A_PREV_SIGN: select_glyph(g, next_glyph(p, g->sel, -1)); break;
     case A_NEXT_SIGN: select_glyph(g, next_glyph(p, g->sel, 1)); break;
     case A_EDIT: start_edit(g); break;
@@ -2198,6 +2246,7 @@ static void handle_key(Gui *g, SDL_Keysym ks)
     case SDLK_b: if (dict_loaded()) do_action(g, A_SEARCH_SEL); break;
     case SDLK_r: do_action(g, A_RECLASS); break;
     case SDLK_s: do_action(g, A_SAVE); break;
+    case SDLK_g: do_action(g, A_SAVE_PROJ); break;
     case SDLK_f: do_action(g, A_FIT); break;
     case SDLK_l: do_action(g, A_LEARN); break;
     case SDLK_o: if (g->can_open) do_action(g, A_OPEN); break;
@@ -2224,6 +2273,10 @@ static void handle_request(Gui *g, Request *r)
     case REQ_DOCUMENT:
     case REQ_PHOTO: {
         Doc nd;
+        if (r->kind == REQ_DOCUMENT && r->n == 1 && is_project_file(r->files[0])) {
+            open_project(g, r->files[0]);
+            break;
+        }
         if (r->kind == REQ_DOCUMENT && r->n == 1 && is_text_file(r->files[0])) {
             reader_open_file(g, r->files[0]);
             break;
@@ -2339,7 +2392,9 @@ static void handle_event(Gui *g, SDL_Event *e)
         char msg[160];
         snprintf(msg, sizeof msg, "Abriendo %s...", e->drop.file);
         render(g, msg);
-        if (is_text_file(e->drop.file))
+        if (is_project_file(e->drop.file))
+            open_project(g, e->drop.file);
+        else if (is_text_file(e->drop.file))
             reader_open_file(g, e->drop.file);
         else if (doc_open(&nd, e->drop.file, g->o) == 0)
             replace_doc(g, &nd);
@@ -3721,6 +3776,13 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                         apply_hit(g, i);
                         break;
                     }
+            }
+            const char *gp = getenv("HIEROOCR_PRUEBA_GUARDAR");   /* guardar el proyecto ahí */
+            static int guardado;
+            if (gp && !guardado && has_doc(g)) {
+                guardado = 1;
+                if (project_save(g->doc, g->o, gp) != 0)
+                    fprintf(stderr, "No se puede guardar %s\n", gp);
             }
         }
         render(g, NULL);

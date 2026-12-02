@@ -258,6 +258,36 @@ public class HieroActivity extends SDLActivity {
         });
     }
 
+    /** Comparte un proyecto .hieroocr (para guardarlo en Archivos, Drive, enviarlo...). */
+    public static void shareFile(String path) {
+        if (self == null)
+            return;
+        self.runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("application/octet-stream");
+            i.putExtra(Intent.EXTRA_SUBJECT, "Proyecto de HieroOCR");
+            try {
+                Uri uri = FileProvider.getUriForFile(self, self.getPackageName() + ".archivos", new File(path));
+                i.putExtra(Intent.EXTRA_STREAM, uri);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                self.startActivity(Intent.createChooser(i, "Guardar o compartir el proyecto"));
+            } catch (IllegalArgumentException | ActivityNotFoundException e) {
+                Log.w(TAG, "no se puede compartir " + path, e);
+                status("Proyecto guardado en " + path);
+            }
+        });
+    }
+
+    /** ¿Empieza como un proyecto de HieroOCR? */
+    private static boolean isProject(File f) {
+        byte[] b = new byte[17];
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            return in.read(b) == 17 && new String(b, "US-ASCII").equals("HIEROOCR-PROYECTO");
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     private static void status(String msg) {
         nativeRequest(K_STATUS, null, msg);
     }
@@ -310,6 +340,18 @@ public class HieroActivity extends SDLActivity {
                 nativeRequest(K_MODEL, null, "");
                 return;
             }
+            if (name.endsWith(".hieroocr")) {
+                /* un proyecto: páginas, signos y traducciones */
+                String base = displayName(uri).replaceAll("[^A-Za-z0-9._ -]", "_");
+                File prj = new File(dir, base);
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null)
+                        throw new IOException("no se puede leer");
+                    copy(in, prj);
+                }
+                nativeRequest(K_DOCUMENT, new String[] { prj.getPath() }, "");
+                return;
+            }
             if (name.endsWith(".mdc") || name.endsWith(".gly") || name.endsWith(".txt") ||
                 (mime != null && mime.startsWith("text/"))) {
                 /* un texto en MdC: se copia con su nombre (con extensión de texto) y se lee */
@@ -331,6 +373,14 @@ public class HieroActivity extends SDLActivity {
                 if (in == null)
                     throw new IOException("no se puede leer");
                 copy(in, dst);
+            }
+            if (!pdf && isProject(dst)) {   /* un proyecto que ha perdido la extensión */
+                File prj = new File(dir, "proyecto.hieroocr");
+                prj.delete();
+                if (!dst.renameTo(prj))
+                    throw new IOException("no se puede preparar el proyecto");
+                nativeRequest(K_DOCUMENT, new String[] { prj.getPath() }, "");
+                return;
             }
             if (pdf)
                 runOnUiThread(() -> askPages(dst));

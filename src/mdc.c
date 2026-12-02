@@ -141,12 +141,37 @@ static int line_structure(const Page *p, int line, int *ord, int *quad, int *flo
     return no;
 }
 
+/* Texto dentro de +t...+s o +l...+s: sin lo que cortaría el MdC («+», «!», saltos). */
+static void put_text(Str *out, const char *s)
+{
+    char b[512];
+    size_t k = 0;
+    for (; *s && k + 1 < sizeof b; s++)
+        b[k++] = (*s == '+' || *s == '!' || *s == '\n' || *s == '\r' || *s == '\t') ? ' ' : *s;
+    b[k] = 0;
+    str_puts(out, b);
+}
+
 void line_to_mdc(const Page *p, int line, const Options *o, Str *out)
 {
     int cap = p->ng ? p->ng : 1;
     int *ord = malloc(sizeof(int) * (size_t)cap), *quad = malloc(sizeof(int) * (size_t)cap);
     int *flo = malloc(sizeof(int) * (size_t)cap);
     int n = line_structure(p, line, ord, quad, flo);
+    /* traducciones de la página en este renglón: van tras el último de sus signos */
+    int *an_last = p->nan ? malloc(sizeof(int) * (size_t)p->nan) : NULL;
+    for (int a = 0; a < p->nan; a++) {
+        an_last[a] = -1;
+        const Annot *an = &p->an[a];
+        if (an->line != line)
+            continue;
+        for (int j = 0; j < n; j++) {
+            Rect r = p->g[ord[j]].r;
+            int cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
+            if (cx >= an->r.x0 && cx <= an->r.x1 && cy >= an->r.y0 && cy <= an->r.y1)
+                an_last[a] = j;
+        }
+    }
     int in_r = 0;
     for (int k = 0; k < n;) {
         int s = k;
@@ -176,7 +201,19 @@ void line_to_mdc(const Page *p, int line, const Options *o, Str *out)
         free(col.s);
         if (o->mark_uncertain && unc)
             str_puts(out, "++?+s-");
+        for (int a = 0; a < p->nan; a++)
+            if (an_last[a] >= s && an_last[a] < k) {
+                str_puts(out, "+t");
+                put_text(out, p->an[a].mdc[0] ? p->an[a].mdc : p->an[a].tr);
+                str_puts(out, "+s-");
+                if (p->an[a].trad[0]) {
+                    str_puts(out, "+l");
+                    put_text(out, p->an[a].trad);
+                    str_puts(out, "+s-");
+                }
+            }
     }
+    free(an_last);
     if (in_r)
         str_puts(out, "$b-");
     free(ord);
