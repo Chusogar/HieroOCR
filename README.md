@@ -402,6 +402,7 @@ omiten.
 | Buscar la selección en OpenGlyph | B |
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
 | Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
+| Rodear signos con el dedo, el lápiz o el ratón y buscarlos | botón **Rodear** y dibujar un círculo o una elipse alrededor |
 | Ver el renglón por palabras | botón **Palabras** (W) |
 | Leer un texto del corpus de OpenGlyph o un archivo MdC | botón **Textos** |
 | Marcar inicios de frase (barra roja) y verbos (círculo rojo) | botón **Frases y verbos** |
@@ -418,6 +419,15 @@ del signo seleccionado bajo los candidatos, que se aceptan haciendo clic en su c
 
 El panel inferior muestra la descripción y el valor fonético del signo seleccionado y
 de sus candidatos (por ejemplo `G17 [m]`), sacados de la lista de Wikipedia.
+
+Con **Rodear** se dibuja a mano alzada (dedo, lápiz óptico o ratón) un círculo o una
+elipse alrededor de los signos que se quieren buscar; al levantar el dedo se
+seleccionan los que han quedado dentro (su centro, o la mayor parte de su caja), en
+orden de lectura, y se buscan en el diccionario y el corpus. No hace falta cerrar el
+trazo del todo. Si ninguna palabra tiene exactamente esos signos, se muestran las
+palabras que hay dentro de lo rodeado (tocar una se queda sólo con sus signos) o, si
+tampoco, se busca el tramo seguido más largo que sí aparece. Con dos dedos se sigue
+moviendo y ampliando la página.
 
 Como en hieroglyphs.ai, bajo el signo hay una **barra de búsqueda** con los signos
 seleccionados dibujados: **Buscar** abre el diccionario y el corpus de OpenGlyph con esa
