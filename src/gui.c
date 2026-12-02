@@ -39,11 +39,13 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
 };
+static int annot_at(Page *p, int gi);
+
 enum { B_NORMAL, B_PRIMARY, B_ON, B_LABEL };
 
 typedef struct { char key[CODE_LEN + 4]; SDL_Texture *t; int w, h; SDL_Rect src; } CacheEntry;
@@ -767,6 +769,13 @@ static int panel(Gui *g, int ww, int y0, int draw)
                  gl->manual ? " · corregido" : "", gl->underlined ? " · subrayado" : "");
         y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, draw) + U(4);
 
+        int ai = annot_at(p, g->sel);
+        if (ai >= 0) {   /* la traducción puesta en la página para este signo */
+            snprintf(line, sizeof line, "En la página: %s — %s", p->an[ai].tr, p->an[ai].trad);
+            y += draw_wrapped(g, g->small, pad, y, line, (SDL_Color){20, 60, 190, 255}, maxw, 2, draw) + U(4);
+            BtnSpec qa[] = {{"Quitar la traducción de la página", A_ANNOT_DEL, B_NORMAL}};
+            y += flow_buttons(g, pad, y, maxw, qa, 1, draw) + U(6);
+        }
         /* barra de búsqueda: los signos seleccionados, dibujados, como en hieroglyphs.ai */
         y += query_bar(g, pad, y, maxw, draw) + U(6);
 
@@ -778,7 +787,7 @@ static int panel(Gui *g, int ww, int y0, int draw)
                 y += draw_wrapped(g, g->ui, pad, y, line, brown, maxw, 2, draw) + U(2);
             }
             if (g->rd_text[0] && !g->words) {
-                snprintf(line, sizeof line, "Lectura: %s", g->rd_text);
+                snprintf(line, sizeof line, "Lectura: %.400s", g->rd_text);
                 y += draw_wrapped(g, g->small, pad, y, line, brown, maxw, 2, draw) + U(4);
             }
         }
@@ -1586,8 +1595,39 @@ static void apply_hit(Gui *g, int i)
     char u[256];
     translit_unicode(e->tr, u, sizeof u);
     snprintf(g->status, sizeof g->status, "Aplicada la palabra %.200s (%d signos).", u, n);
+    /* y se escribe en la página, bajo los jeroglíficos: transliteración y traducción */
+    Page *p = cur_page(g);
+    Rect r = p->g[s[0]].r;
+    for (int k = 1; k < n; k++) {
+        Rect q = p->g[s[k]].r;
+        if (q.x0 < r.x0) r.x0 = q.x0;
+        if (q.y0 < r.y0) r.y0 = q.y0;
+        if (q.x1 > r.x1) r.x1 = q.x1;
+        if (q.y1 > r.y1) r.y1 = q.y1;
+    }
+    int k = 0;   /* la nueva sustituye a las que tapaba */
+    for (int i = 0; i < p->nan; i++) {
+        Rect a = p->an[i].r;
+        int ix = (r.x1 < a.x1 ? r.x1 : a.x1) - (r.x0 > a.x0 ? r.x0 : a.x0);
+        int iy = (r.y1 < a.y1 ? r.y1 : a.y1) - (r.y0 > a.y0 ? r.y0 : a.y0);
+        long inter = ix > 0 && iy > 0 ? (long)ix * iy : 0;
+        long sa = (long)(a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1), sr = (long)(r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+        if (inter * 10 <= 3 * (sa < sr ? sa : sr))
+            p->an[k++] = p->an[i];
+    }
+    p->nan = k;
+    Annot *na = realloc(p->an, sizeof(Annot) * (size_t)(p->nan + 1));
+    if (na) {
+        p->an = na;
+        Annot *an = &p->an[p->nan++];
+        an->r = r;
+        an->line = p->g[s[0]].line;
+        snprintf(an->tr, sizeof an->tr, "%.159s", u);
+        snprintf(an->trad, sizeof an->trad, "%s", e->trad);
+    }
     close_search(g);
     g->nmsel = 0;
+    g->sel = -1;   /* assign() ha avanzado al signo siguiente: que no entre en la selección */
     for (int k = 0; k < n; k++)
         sel_add(g, s[k]);
 }
@@ -1744,6 +1784,15 @@ static void do_action(Gui *g, int a)
                  ? "Rodear: dibuja con el dedo, el ratón o el lápiz un círculo alrededor de los signos que "
                    "quieras buscar en el diccionario. Con dos dedos se sigue moviendo y ampliando la página."
                  : "Rodear desactivado: arrastrar vuelve a mover la página.");
+        break;
+    case A_ANNOT_DEL:
+        if (p && g->sel >= 0) {
+            int ai = annot_at(p, g->sel);
+            if (ai >= 0) {
+                p->an[ai] = p->an[--p->nan];
+                snprintf(g->status, sizeof g->status, "Traducción quitada de la página.");
+            }
+        }
         break;
     case A_GRAM:
         g->gram = !g->gram;
@@ -2599,6 +2648,63 @@ static void page_grammar(Gui *g, Page *p)
     free(st);
 }
 
+
+/* Traducciones escritas en la página: bajo la palabra (o a su lado, en columnas), la
+ * transliteración y debajo la traducción, sobre un fondo claro para que se lean. */
+static void draw_annots(Gui *g, Page *p)
+{
+    const SDL_Color blue = {20, 60, 190, 255}, black = {20, 20, 20, 255};
+    SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_BLEND);
+    for (int i = 0; i < p->nan; i++) {
+        const Annot *a = &p->an[i];
+        SDL_Rect sr = {(int)(g->offx + a->r.x0 * g->scale), (int)(g->offy + a->r.y0 * g->scale),
+                       (int)((a->r.x1 - a->r.x0 + 1) * g->scale), (int)((a->r.y1 - a->r.y0 + 1) * g->scale)};
+        const Line *ln = a->line >= 0 && a->line < p->nlines ? &p->lines[a->line] : NULL;
+        int vertical = ln && ln->vertical, rtl = ln && ln->rtl;
+        int w = sr.w > U(170) ? sr.w : U(170), pad = U(4);
+        int h1 = draw_wrapped(g, g->ui, 0, 0, a->tr, blue, w, 2, 0);
+        int h2 = a->trad[0] ? draw_wrapped(g, g->small, 0, 0, a->trad, black, w, 3, 0) : 0;
+        int x, y;
+        if (vertical) {
+            x = sr.x + sr.w + U(8);
+            y = sr.y;
+        } else {
+            x = rtl ? sr.x + sr.w - w : sr.x;
+            y = sr.y + sr.h + U(6);
+        }
+        SDL_Rect box = {x - pad, y - pad, w + 2 * pad, h1 + h2 + 2 * pad};
+        SDL_SetRenderDrawColor(g->ren, 255, 255, 250, 225);
+        SDL_RenderFillRect(g->ren, &box);
+        SDL_SetRenderDrawColor(g->ren, 90, 120, 200, 255);
+        SDL_RenderDrawRect(g->ren, &box);
+        /* una llave bajo los signos que traduce */
+        if (vertical) {
+            SDL_RenderDrawLine(g->ren, sr.x + sr.w + U(3), sr.y, sr.x + sr.w + U(3), sr.y + sr.h);
+        } else {
+            int yb = sr.y + sr.h + U(2);
+            SDL_RenderDrawLine(g->ren, sr.x, yb, sr.x + sr.w, yb);
+            SDL_RenderDrawLine(g->ren, sr.x, yb, sr.x, yb - U(4));
+            SDL_RenderDrawLine(g->ren, sr.x + sr.w, yb, sr.x + sr.w, yb - U(4));
+        }
+        draw_wrapped(g, g->ui, x, y, a->tr, blue, w, 2, 1);
+        if (h2)
+            draw_wrapped(g, g->small, x, y + h1, a->trad, black, w, 3, 1);
+    }
+    SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_NONE);
+}
+
+/* Traducción puesta en la página que contiene el signo (-1 si ninguna). */
+static int annot_at(Page *p, int gi)
+{
+    int cx = (p->g[gi].r.x0 + p->g[gi].r.x1) / 2, cy = (p->g[gi].r.y0 + p->g[gi].r.y1) / 2;
+    for (int i = p->nan - 1; i >= 0; i--) {
+        Rect r = p->an[i].r;
+        if (cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1)
+            return i;
+    }
+    return -1;
+}
+
 static void draw_page(Gui *g, int ww, int y0, int y1)
 {
     Page *p = cur_page(g);
@@ -2632,6 +2738,7 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
             SDL_RenderDrawLine(g->ren, x - d * a / 2, y + a / 2, x, y);
         }
     }
+    draw_annots(g, p);
     if (g->ldrag && g->nlp > 1) {   /* el trazo de «Rodear», y su cierre punteado */
         SDL_SetRenderDrawColor(g->ren, 220, 20, 20, 255);
         for (int t = -1; t <= 1; t++) {
@@ -3598,6 +3705,22 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                     run_query(g);
                     g->sedit = 0;
                 }
+            }
+            static int trad_hecha;   /* elegir la primera palabra que encaja: se escribe en la página */
+            const char *tp = getenv("HIEROOCR_PRUEBA_TRADUCCION");
+            if (tp && !trad_hecha && g->sel >= 0) {   /* p. ej. "M17 N35": esos códigos en la selección */
+                trad_hecha = 1;
+                int s[MAXSEL], n = selection(g, s, MAXSEL), k = 0;
+                char cp[128], *sv = NULL;
+                snprintf(cp, sizeof cp, "%s", tp);
+                for (char *t = strtok_r(cp, " ", &sv); t && k < n; t = strtok_r(NULL, " ", &sv))
+                    snprintf(cur_page(g)->g[s[k++]].code, CODE_LEN, "%s", t);
+                open_search(g, 1);
+                for (int i = 0; i < g->nhits; i++)
+                    if (g->hits[i].kind == 0 && dict_entry(g->hits[i].idx)->n == g->q_from_sel) {
+                        apply_hit(g, i);
+                        break;
+                    }
             }
         }
         render(g, NULL);

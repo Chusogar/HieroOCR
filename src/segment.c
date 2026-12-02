@@ -522,6 +522,7 @@ void page_free(Page *p)
     free(p->lines);
     free(p->ul);
     free(p->g);
+    free(p->an);
     char path[sizeof p->path];
     memcpy(path, p->path, sizeof path);
     int pageno = p->pageno, photo = p->photo;

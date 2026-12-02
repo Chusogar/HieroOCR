@@ -31,6 +31,13 @@ typedef struct { int w, h; uint8_t *px; } Bin;
 typedef struct { int x0, y0, x1, y1; } Rect;
 /* Banda horizontal (un renglón de texto). */
 typedef struct { int y0, y1; } Band;
+/* Traducción puesta en la página: una palabra del diccionario aplicada a unos signos. */
+typedef struct {
+    Rect  r;                    /* caja que ocupan los signos */
+    int   line;
+    char  tr[160];              /* transliteración (Unicode) */
+    char  trad[320];            /* traducción */
+} Annot;
 /* Renglón o columna de texto ya situado en la página. */
 typedef struct {
     Rect  r;                    /* zona que ocupa */
@@ -73,6 +80,8 @@ typedef struct {
     float     skew_cx, skew_cy; /* centro del giro */
     int       insc;             /* 1: se ha tratado como inscripción (umbral local, columnas) */
     int       inverted;         /* 1: signos claros sobre fondo oscuro */
+    Annot    *an;               /* traducciones escritas bajo los jeroglíficos */
+    int       nan;
     Underline *ul;
     int       nul, capul;
     Glyph    *g;

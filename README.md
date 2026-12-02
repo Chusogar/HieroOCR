@@ -403,6 +403,7 @@ omiten.
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
 | Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
 | Rodear signos con el dedo, el lápiz o el ratón y buscarlos | botón **Rodear** y dibujar un círculo o una elipse alrededor |
+| Escribir en la página la transliteración y la traducción | tocar una palabra del diccionario con sus signos seleccionados · **Quitar la traducción de la página** |
 | Ver el renglón por palabras | botón **Palabras** (W) |
 | Leer un texto del corpus de OpenGlyph o un archivo MdC | botón **Textos** |
 | Marcar inicios de frase (barra roja) y verbos (círculo rojo) | botón **Frases y verbos** |
@@ -428,6 +429,13 @@ trazo del todo. Si ninguna palabra tiene exactamente esos signos, se muestran la
 palabras que hay dentro de lo rodeado (tocar una se queda sólo con sus signos) o, si
 tampoco, se busca el tramo seguido más largo que sí aparece. Con dos dedos se sigue
 moviendo y ampliando la página.
+
+Al tocar una palabra del diccionario con sus signos seleccionados, además de ponerles
+esos códigos, se escribe en la propia página, bajo los jeroglíficos (a su derecha si el
+texto va en columnas), su transliteración en azul y, debajo, su traducción. Una palabra
+nueva sobre los mismos signos sustituye a la anterior, y con un signo de la palabra
+seleccionado se puede quitar con **Quitar la traducción de la página**. Las
+traducciones se pierden si se vuelve a reconocer la página (Zona, Sentido, Texto).
 
 Como en hieroglyphs.ai, bajo el signo hay una **barra de búsqueda** con los signos
 seleccionados dibujados: **Buscar** abre el diccionario y el corpus de OpenGlyph con esa
