@@ -87,10 +87,44 @@ jobs:
           name: android
           path: HieroOCR-android.apk
 
+  apple:
+    name: Binarios de Apple (rama apple-ci)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tomar los de este mismo código
+        run: |
+          # El flujo «Apple» compila macOS e iOS en cada cambio de main y deja los
+          # binarios en la rama apple-ci, con el commit de origen en el mensaje.
+          # Sólo se adjuntan si salen del mismo código que esta release.
+          mkdir -p apple-bin
+          git fetch -q origin apple-ci:refs/remotes/origin/apple-ci || { echo "::warning::No hay rama apple-ci"; exit 0; }
+          msg=$(git log -1 --format=%s origin/apple-ci)
+          base=$(git log -1 --format=%b origin/apple-ci | grep -o '[0-9a-f]\{40\}' | head -1)
+          [ -n "$base" ] && git fetch -q origin "$base" 2>/dev/null   # (de un PR: refs/pull/N/merge)
+          [ -n "$base" ] || base=$(echo "$msg" | sed -n 's/.*(\([0-9a-f]\{7,\}\)).*/\1/p')
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null &&
+             git diff --quiet "$base" "$GITHUB_SHA" -- src apple datos CMakeLists.txt; then
+            for f in HieroOCR-macos/apple/HieroOCR-macos.dmg HieroOCR-macos/apple/HieroOCR-macos.zip \
+                     HieroOCR-ios/apple/HieroOCR-ios.ipa HieroOCR-ios/apple/HieroOCR-ios-simulador.zip; do
+              git show "origin/apple-ci:$f" > "apple-bin/$(basename $f)" || rm -f "apple-bin/$(basename $f)"
+            done
+            ls -la apple-bin
+          else
+            echo "::warning::Los binarios de apple-ci ($msg) no son de este código: no se adjuntan. Lanza el flujo Apple y repite la release."
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple
+          path: apple-bin/
+          if-no-files-found: ignore
+
   publicar:
     name: Publicar la release
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' || inputs.etiqueta != ''
-    needs: [probar-windows, android]
+    needs: [probar-windows, android, apple]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -106,10 +140,10 @@ jobs:
         run: |
           ls -la binarios
           TAG="${{ github.event.release.tag_name || inputs.etiqueta || github.ref_name }}"
+          ARCHIVOS=$(ls binarios/HieroOCR-*)   # Windows, Android y, si están, macOS e iOS
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" binarios/HieroOCR-windows-x64.zip binarios/HieroOCR-android.apk --clobber
+            gh release upload "$TAG" $ARCHIVOS --clobber
           else
-            gh release create "$TAG" --target "$GITHUB_SHA" \
-              binarios/HieroOCR-windows-x64.zip binarios/HieroOCR-android.apk \
+            gh release create "$TAG" --target "$GITHUB_SHA" $ARCHIVOS \
               --title "HieroOCR $TAG" --notes-file .github/notas-release.md
           fi
