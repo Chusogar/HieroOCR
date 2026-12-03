@@ -7,9 +7,10 @@ relieves y fotos de paredes**, en **renglones o en columnas**, y en los **dos se
 de lectura**: lo decide mirando hacia dónde miran los signos (ver
 [Inscripciones](#inscripciones-columnas-y-sentido-de-lectura)).
 
-Funciona en Linux, macOS y Windows y también **en Android** (móvil y tableta), donde
-puede abrir imágenes y PDF del dispositivo o fotografiar la página con la cámara
-(ver [Android](#android)).
+Funciona en **Linux, Windows y macOS**, y en **Android, iPhone y iPad**, donde puede
+abrir imágenes y PDF del dispositivo o fotografiar la página con la cámara (ver
+[Android](#android) y [macOS, iPhone y iPad](#macos-iphone-y-ipad)). Está en Google
+Play (prueba interna) y en [Releases](https://github.com/Chusogar/HieroOCR/releases).
 
 Lleva integrados el **diccionario y el corpus de [OpenGlyph](OpenGlyph/)**: se puede
 buscar un signo o una combinación de signos (como en hieroglyphs.ai), ver la lectura de
@@ -21,6 +22,37 @@ hieroocr -p 71 moldenke.pdf -o pagina71.mdc      # una página
 hieroocr -p 71-92 moldenke.pdf -o texto.mdc      # un rango de páginas
 hieroocr -g moldenke.pdf                         # interfaz para revisar y enseñar
 ```
+
+**Cómo se trabaja**: abres una imagen o un PDF (sólo se muestra, no se reconoce) →
+marcas con **Zona** lo que quieres reconocer, o **Toda la página** → revisas los signos
+(colores según la seguridad, cinco candidatos, lista completa de Gardiner) → buscas
+palabras en el diccionario seleccionando signos o **rodeándolos con el dedo** → al
+elegir una palabra, su **transliteración y traducción se escriben en la página** →
+guardas el trabajo como **proyecto `.hieroocr`** o lo **exportas a MdC** con las
+traducciones.
+
+## Novedades de la versión 1.1
+
+- **Modelo entrenado con un libro real**: 3 597 signos de Budge, *An Egyptian Reading
+  Book* (1896), revisados a mano. En sus páginas reservadas el acierto pasa del 75,7 %
+  al **98,8 %** ([detalles](#entrenamiento-con-una-edición-impresa-budge-an-egyptian-reading-book-1896)).
+- **Sólo se reconoce lo marcado con Zona** (o *Toda la página*), no al abrir el archivo.
+- **Inscripciones**: columnas, renglones y lectura de derecha a izquierda.
+- **Diccionario como en hieroglyphs.ai**: seleccionar uno o varios signos, o
+  **rodearlos** con el dedo o el lápiz, y buscarlos.
+- **Transliteración y traducción escritas en la página** bajo los jeroglíficos.
+- **Proyectos `.hieroocr`** y **exportación a MdC** con `+t` (transliteración) y `+l`
+  (traducción).
+- **Corpus de OpenGlyph** para leer y abrir textos MdC propios.
+- **Frases y verbos** marcados en rojo; **lista de Gardiner** para elegir un signo.
+- Versiones para **macOS e iOS**.
+
+| | |
+|---|---|
+| ![Página recién abierta, sin reconocer, con el aviso de pulsar Zona](docs/capturas/abrir-sin-reconocer.png) | ![La misma página reconocida con Zona → Toda la página: 570 signos con su código, barras rojas de inicio de frase y círculos rojos en los verbos](docs/capturas/zona-toda-la-pagina.png) |
+| Al abrir, sólo la imagen | **Zona → Toda la página**: reconocida, con frases y verbos |
+| ![Signos rodeados con un trazo a mano y su búsqueda en el diccionario](docs/capturas/rodear.png) | ![Palabra aplicada: bajo los signos se escribe su transliteración «ỉn» y su traducción «by, so says»](docs/capturas/traduccion-en-pagina.png) |
+| **Rodear** signos y buscarlos | La palabra elegida, **escrita en la página** |
 
 ![Interfaz de hieroocr revisando la página 67 de Moldenke: cada signo con su código Gardiner, coloreado según la seguridad, y abajo los candidatos con su valor fonético y el MdC del renglón](hieroocr_interfaz.png)
 
@@ -63,6 +95,8 @@ en la página reconocida, en el lector de textos y en la vista **Palabras**:
   En un texto de derecha a izquierda la barra va a la derecha; en una columna, encima;
 - un **círculo rojo** alrededor de cada **verbo**.
 
+![Texto ADMONIT del corpus de OpenGlyph en el lector: cada renglón con sus signos, el MdC, la transliteración y la traducción; barras rojas al inicio de frase y círculos rojos en los verbos](docs/capturas/corpus-lector.png)
+
 El diccionario de OpenGlyph no dice qué clase de palabra es cada entrada, así que es una
 aproximación (`src/grammar.c`): es verbo si su traducción (al estilo de Faulkner)
 empieza por un verbo inglés («hear», «give, put», «be strong», «(to) hide»); cuando la
@@ -89,6 +123,8 @@ tolerancia: códigos Gardiner (`G17`) y fonéticos (`nfr`, `ra`), separadores `-
 comentarios `++…+s`, colores `$r $b`, cartuchos `<1 … 2>`, espejos `\`; lo que no se
 reconoce sale como **?**. En la terminal, `hieroocr texto.mdc` escribe cada renglón con
 sus signos y su lectura por palabras.
+
+<img src="docs/capturas/texto-mdc.png" alt="Un archivo MdC propio abierto en el lector: cuatro renglones dibujados con su MdC y las palabras del diccionario; un código desconocido sale como ?" width="640">
 
 ## Inscripciones, columnas y sentido de lectura
 
@@ -121,9 +157,9 @@ espejo da exactamente el mismo MdC que la original.
 En columnas, los signos que comparten altura van en el mismo cuadrado (`*`) y cada
 columna acaba en `!`, como un renglón.
 
-Si la imagen tiene más cosas (una diapositiva, una foto con varios bloques), marca la
-**zona** del texto: botón **Zona** en la interfaz, o `--zona X0,Y0,X1,Y1` en la
-terminal. Con `--columnas`, `--renglones` o `--sentido izq-der|der-izq` se fuerza lo que
+En la interfaz sólo se reconoce lo que marques con **Zona**, así que basta con encerrar
+el texto si la imagen tiene más cosas (una diapositiva, una foto con varios bloques);
+en la terminal, `--zona X0,Y0,X1,Y1`. Con `--columnas`, `--renglones` o `--sentido izq-der|der-izq` se fuerza lo que
 haga falta, y lo mismo con los botones **Texto** y **Sentido** de la interfaz.
 
 Lo que se puede esperar: en un papiro o una copia dibujada (signos completos y
@@ -136,6 +172,12 @@ mucho más pobre: el resultado es un borrador para corregir, y conviene usar
 `HIEROOCR_DEPURAR=carpeta` guarda la imagen binarizada con los renglones (azul), las
 columnas (verde) y los de derecha a izquierda (rojo), y explica en la terminal cada
 decisión.
+
+## Entrenamiento del modelo
+
+El modelo que viene con el programa (`datos/modelo.hmod`) se entrena con tres fuentes
+de signos: los dibujos de la lista de Gardiner, signos impresos de una edición real
+(Budge) y, opcionalmente y sólo en local, fotografías de estelas.
 
 ### Entrenamiento con la lista completa de Gardiner
 
@@ -266,6 +308,14 @@ Acierto en las **66 páginas reservadas** (11 727 signos de esos 68 códigos;
 | modelo anterior (fuente Noto) | 52,8 % | 75,7 % | 84,7 % |
 | con los signos de Budge | **98,8 %** | **98,8 %** | **99,9 %** |
 
+| Antes (modelo de la fuente) | Con los signos de Budge |
+|---|---|
+| ![Página 100 del libro de Budge con el modelo anterior: renglones leídos de derecha a izquierda y muchos signos mal](docs/capturas/budge-antes.png) | ![La misma página con el modelo nuevo: lectura de izquierda a derecha y los signos bien reconocidos](docs/capturas/budge-despues.png) |
+
+La página 100 (reservada, no usada al entrenar): antes se leía de derecha a izquierda
+y con muchos signos mal; ahora el primer renglón sale `M17-G17-S29-N35-E34-N35…`, que
+es la transliteración impresa al pie (*àm-sen un àn…*).
+
 Las cifras valen para los signos frecuentes de esta tipografía; los signos raros,
 que no están entre los 68, siguen dependiendo de la fuente. Con el modelo nuevo
 el sentido de lectura de estas páginas se detecta bien (antes salía de derecha a
@@ -282,8 +332,8 @@ con el signo en negro sobre blanco, y `./hieroocr --entrenar -I carpeta`.
 
 ### Plantillas
 
-- **Del modelo entrenado**: `datos/modelo_fotos.hmod` si existe, si no `datos/modelo.hmod`;
-  véase arriba.
+- **Del modelo entrenado**: `datos/modelo_fotos.hmod` si existe, si no `datos/modelo.hmod`
+  (fuente Noto en 11 variantes + signos impresos de Budge); véase arriba.
 - **De la fuente**, si no hay modelo: al arrancar se dibujan los 1071 signos de *Noto Sans Egyptian
   Hieroglyphs*. El código Gardiner de cada uno sale de su nombre en `UnicodeData.txt`
   (`EGYPTIAN HIEROGLYPH AA013` → `Aa13`). Unos 220 signos frecuentes tienen
@@ -292,8 +342,9 @@ con el signo en negro sobre blanco, y `./hieroocr --entrenar -I carpeta`.
   `plantillas/` (`G17__0.950__…png`). Como salen de la misma edición y tipografía,
   pesan bastante más que las de la fuente.
 
-**Importante:** con solo las plantillas de la fuente el acierto es modesto, porque la
-tipografía de cada edición difiere mucho del dibujo de Noto. El uso previsto es este:
+**Importante:** salvo en la tipografía de Holzhausen (Budge y ediciones parecidas), que
+el modelo ya conoce, con solo las plantillas de la fuente el acierto es modesto, porque
+la tipografía de cada edición difiere mucho del dibujo de Noto. El uso previsto es este:
 corriges unas decenas de signos en las primeras páginas, pulsas **R** para reclasificar
 y las páginas siguientes salen mucho mejor. En la prueba con Moldenke, enseñar **un solo**
 junco (M17) hizo que se reconocieran 35 de una página que antes daba 1.
@@ -347,13 +398,19 @@ En [Releases](https://github.com/Chusogar/HieroOCR/releases) hay binarios listos
   `hieroocr.exe` con doble clic (interfaz; se le arrastra una imagen o un PDF) o desde
   la consola con las opciones de [Uso](#uso). Lleva SDL2, PDFium (para los PDF; no hace
   falta poppler), los datos, el diccionario y el corpus de OpenGlyph y la fuente.
-- **Android 7.0+**: `HieroOCR-android.apk` (ver [Android](#android)).
+- **Android 7.0+**: `HieroOCR-android.apk` (ver [Android](#android)); también en
+  Google Play, en la prueba interna.
+- **macOS 11+**: `HieroOCR-macos.dmg` o `HieroOCR-macos.zip` (universal, sin notarizar).
+- **iPhone y iPad (iOS 14+)**: `HieroOCR-ios.ipa`, sin firmar, y
+  `HieroOCR-ios-simulador.zip` para el simulador de Xcode (ver
+  [macOS, iPhone y iPad](#macos-iphone-y-ipad)).
 
 Las releases se generan con `.github/workflows/release.yml`: al publicar una release
 en GitHub (o al subir una etiqueta `v*`, o desde *Actions → Release → Run workflow*
 indicando la etiqueta) compila Windows con MinGW-w64 (`windows/compilar.sh`), prueba el `.exe` en un
 Windows de GitHub con un PDF, una búsqueda y una captura de la interfaz, compila el
-APK y adjunta los dos a la release.
+APK y adjunta también los binarios de macOS e iOS que el flujo *Apple* ha dejado en la
+rama `apple-ci`, si salen del mismo código. Las notas salen de `.github/notas-release.md`.
 
 ## Compilar
 
@@ -386,7 +443,7 @@ también en el directorio actual y en `datos/`.
 ## Uso
 
 ```
-hieroocr [opciones] entrada.(pdf|jpg|png|...)
+hieroocr [opciones] entrada.(pdf|jpg|png|...|mdc|hieroocr)
 
   -o FICHERO   escribe el MdC en FICHERO (por defecto, salida estándar;
                en la interfaz, salida.mdc)
@@ -416,6 +473,7 @@ hieroocr [opciones] entrada.(pdf|jpg|png|...)
   -T UMBRAL    umbral de duda (0.11)
   -m MODELO    modelo entrenado (datos/modelo_fotos.hmod si existe, si no datos/modelo.hmod)
   -D CARPETA   fotos por código Gardiner para --entrenar / --evaluar
+  -I CARPETA   signos impresos de una edición, por código, para --entrenar
   -L LISTA     lista de signos de Gardiner (datos/gardiner.tsv)
   --entrenar   entrena el modelo con todos los signos de la lista y lo evalúa
   --evaluar    mide el acierto del modelo con muestras sintéticas nuevas
@@ -428,7 +486,7 @@ jeroglífica de Moldenke.
 Con varias páginas, el MdC lleva antes de cada una un comentario con su número
 **real** en el PDF (`++página 71+s-!`), y cada página termina en `!!`. En la
 interfaz, AvPág y RePág recorren solo las páginas del rango, y **S** guarda el MdC
-de todas ellas en un único fichero. Las páginas fuera del documento se avisan y se
+de las que se hayan reconocido en un único fichero. Las páginas fuera del documento se avisan y se
 omiten.
 
 ## Interfaz
@@ -452,7 +510,7 @@ terminal, sin `-g`, se sigue reconociendo la página entera.)
 | Guardar el proyecto (.hieroocr) | G · **Guardar proyecto** |
 | Cambiar de página | AvPág / RePág |
 | Zoom / mover / ajustar | rueda o + −, arrastrar o flechas, F |
-| Abrir otro documento | soltar la imagen o el PDF sobre la ventana |
+| Abrir otro documento | soltar la imagen, el PDF, el texto MdC o el proyecto sobre la ventana |
 | Buscador de OpenGlyph | D |
 | Ampliar la selección al signo siguiente | E |
 | Buscar la selección en OpenGlyph | B |
@@ -467,12 +525,13 @@ terminal, sin `-g`, se sigue reconociendo la página entera.)
 | Corregir el sentido de un solo renglón | botón **>> / <<** junto a «Renglón n / m» |
 | Sentido de lectura (auto · >> · <<) | botón **Sentido** |
 | Renglones o columnas (auto · renglones · columnas) | botón **Texto** |
-| Reconocer sólo una parte de la imagen | botón **Zona** y arrastrar sobre ella |
+| Reconocer una parte de la imagen o toda la página | botón **Zona** y arrastrar sobre ella, o **Toda la página** · **Otra zona** · **Quitar zona** |
 | Salir | Q |
 
 Todas las órdenes tienen también botón: las del documento en la barra superior y las
 del signo seleccionado bajo los candidatos, que se aceptan haciendo clic en su casilla.
-`hieroocr -g` sin archivo abre la interfaz vacía, lista para soltar uno.
+`hieroocr -g` sin archivo abre la interfaz vacía, lista para soltar uno. Algunas capturas
+de esta página son de antes de que **Guardar MdC** pasara a llamarse **Exportar MdC**.
 
 El panel inferior muestra la descripción y el valor fonético del signo seleccionado y
 de sus candidatos (por ejemplo `G17 [m]`), sacados de la lista de Wikipedia.
@@ -485,6 +544,11 @@ trazo del todo. Si ninguna palabra tiene exactamente esos signos, se muestran la
 palabras que hay dentro de lo rodeado (tocar una se queda sólo con sus signos) o, si
 tampoco, se busca el tramo seguido más largo que sí aparece. Con dos dedos se sigue
 moviendo y ampliando la página.
+
+| | |
+|---|---|
+| ![Resultados de buscar dos signos rodeados: palabras del diccionario y renglones del corpus donde aparecen](docs/capturas/rodear-resultados.png) | ![Lista de Gardiner al escribir un código: secciones A…Aa y el filtro «G1» con los pájaros G1 a G19](docs/capturas/lista-gardiner.png) |
+| Resultados de la búsqueda: diccionario y corpus | **Escribir código → Lista de Gardiner** |
 
 ### Proyectos y exportación
 
@@ -531,11 +595,12 @@ La misma aplicación (el mismo código C con SDL2) compilada para Android 7.0 o
 posterior, con una pequeña actividad Java para lo que sólo se puede hacer con la API
 de Android.
 
-- **Abrir**: elige una imagen (JPG, PNG, HEIC, WebP…) o un PDF del móvil, de la
-  tarjeta o de Drive. En un PDF de varias páginas pregunta cuáles reconocer, con la
+- **Abrir**: elige una imagen (JPG, PNG, HEIC, WebP…), un PDF, un texto MdC o un
+  proyecto `.hieroocr` del móvil, de la tarjeta o de Drive. La página se muestra sin
+  reconocer: **Zona** y arrastrar con el dedo (o **Toda la página**) la reconoce. En un PDF de varias páginas pregunta cuáles reconocer, con la
   misma sintaxis que `-p` (`71-92`, `3,5,7-9`…).
 - **Cámara**: abre la aplicación de cámara del sistema; la foto se endereza según su
-  EXIF, se reduce a 3600 px y se le corrige la iluminación antes de reconocerla.
+  EXIF, se reduce a 3600 px y se le corrige la iluminación.
   HieroOCR no pide permiso de cámara: la foto la hace la aplicación de cámara.
 - **Compartir MdC**: guarda el MdC de todo el documento, lo copia al portapapeles y
   abre el menú de compartir (correo, Drive, Telegram…) con el texto y el fichero.
@@ -553,6 +618,8 @@ de Android.
 |---|---|
 | Seleccionar signo | tocarlo |
 | Aceptar un candidato | tocar su casilla |
+| Reconocer una parte o toda la página | **Zona** y arrastrar · **Toda la página** |
+| Rodear signos para buscarlos | **Rodear** y dibujar con el dedo o el lápiz |
 | Mover la página | arrastrar con un dedo |
 | Ampliar o reducir | pellizcar |
 | Escribir el código, borrar, unir, anterior / siguiente | botones bajo los candidatos |
@@ -576,48 +643,7 @@ capturas y política de privacidad) y `android/play/LEEME.md` los pasos para pub
 El workflow *Actions → Google Play* compila el `.aab` firmado con la clave de subida
 guardada en los secretos del repositorio y lo sube a la pista que elijas.
 
-### Diccionario y corpus de OpenGlyph
-
-La carpeta [`OpenGlyph/`](OpenGlyph/) contiene el proyecto OpenGlyph (LGPL): un
-diccionario de unas 11 700 palabras (secuencia de signos → transliteración →
-traducción) y un corpus de 438 textos en MdC. `OpenGlyph/exportar.py` los convierte a
-`datos/openglyph_*.tsv` con códigos Gardiner, y hieroocr los carga al arrancar.
-
-**Buscar un signo o una combinación**, como en hieroglyphs.ai:
-
-```
-hieroocr --buscar "G17 D21"        # códigos Gardiner (en cualquier orden de mayúsculas)
-hieroocr --buscar "nfr-f:r"        # MdC con códigos fonéticos
-hieroocr --buscar "Htp-di-nsw"     # una fórmula: aparece en el corpus (estela C14)
-hieroocr --buscar "G17 ? D21"      # ? = cualquier signo
-hieroocr --buscar horizon          # transliteración (nfr, Axt) o palabra de la traducción
-```
-
-Salen primero las palabras del diccionario que coinciden exactamente, luego las que
-empiezan por la secuencia y las que la contienen (ordenadas por frecuencia en el
-corpus), y después los renglones del corpus donde aparece, con su transliteración y
-traducción cuando el texto las trae.
-
-En la **interfaz**, el botón **Diccionario** (tecla D) abre el buscador, con los
-resultados dibujados en jeroglíficos. Al seleccionar un signo, el panel muestra la
-**palabra** del diccionario a la que pertenece y la **lectura del renglón**: el renglón
-se parte en palabras del diccionario (programación dinámica que prefiere palabras largas
-y frecuentes), y si un renglón del corpus se le parece mucho, se indica cuál es y su
-traducción. **Ampliar selección** (E) extiende la selección a los signos siguientes y
-**Buscar en OpenGlyph** (B) busca esa combinación. Si se toca una palabra del
-diccionario con el mismo número de signos que la selección, sus códigos se aplican a
-la selección (y se aprenden como plantillas): así se corrige una palabra entera de un
-toque. `--lectura` añade esa lectura al MdC como comentario `++…+s` tras cada renglón.
-
-**El corpus ayuda al OCR**: con las frecuencias de pares de signos del corpus, cada
-renglón se decodifica con Viterbi sobre los 5 candidatos de cada signo, combinando la
-puntuación visual con la probabilidad de la secuencia. Con el modelo de la fuente, en
-las 26 páginas de *Los dos hermanos* de Moldenke (11 635 signos), el acierto pasa del
-**5,95 % al 8,96 %**, y eso sin usar los textos de *Los dos hermanos* del corpus, para
-no hacer trampa (`HIEROOCR_CORPUS_EXCLUIR="Two Brothers"`). Se desactiva con
-`--sin-corpus`; `HIEROOCR_LAMBDA` cambia el peso del corpus (0,012).
-
-## Compilar
+### Compilar para Android
 
 Hace falta el SDK de Android con el NDK 27 y Java 17 (o Android Studio, abriendo la
 carpeta `android/`).
@@ -656,14 +682,14 @@ Linux.
 hay que firmarla con un Apple ID (Sideloadly, AltStore, o compilarla con Xcode; ver
 `apple/LEEME-ios.txt`). Funciona como en Android:
 
-- **Abrir** ofrece la Fototeca o Archivos (imagen, PDF —pregunta qué páginas— o un
-  modelo `.hmod`); **Cámara** fotografía la página (pide permiso de cámara).
-- **Compartir MdC** abre el menú de compartir de iOS; el último MdC y el registro
+- **Abrir** ofrece la Fototeca o Archivos (imagen, PDF —pregunta qué páginas—, texto
+  MdC, proyecto `.hieroocr` o un modelo `.hmod`); **Cámara** fotografía la página (pide permiso de cámara).
+- **Compartir MdC** y **Compartir proyecto** abren el menú de compartir de iOS; el último MdC y el registro
   quedan además en *Archivos → En mi iPhone → HieroOCR*.
 - *Compartir → HieroOCR* desde otras apps abre la imagen o el PDF.
 - Los gestos son los de Android; la interfaz respeta la muesca y la barra de inicio.
 
-### Compilar
+### Compilar para macOS e iOS
 
 Hace falta un Mac con Xcode y CMake (`brew install cmake`):
 
@@ -689,4 +715,8 @@ simulador de iPhone con la foto y el PDF de prueba.
 - Los cuadrados complejos (un signo grande junto a una pila de dos pequeños) pueden
   agruparse de forma distinta a como lo haría un editor humano.
 - Las lagunas, los signos restituidos y los facsímiles hieráticos no se detectan.
-- Sin plantillas aprendidas, el resultado es un borrador que hay que revisar.
+- Fuera de la tipografía de Holzhausen (Budge y ediciones parecidas), sin plantillas
+  aprendidas el resultado es un borrador que hay que revisar.
+- Las marcas de frases y verbos son una aproximación a partir del diccionario.
+- Las traducciones escritas en la página se pierden si se vuelve a reconocer (Zona,
+  Sentido, Texto); se conservan en el proyecto y en el MdC exportado.
