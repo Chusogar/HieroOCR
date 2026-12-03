@@ -208,7 +208,33 @@ static int is_image(const char *f)
 
 /* Recorre DIR/<código>/<imagen> llamando a cb para cada foto convertida a contorno.
  * 'index' es la posición de la foto dentro de su clase (orden alfabético). */
-int dataset_walk(const char *dir, DatasetCallback cb, void *ud)
+/* Signo impreso ya recortado (tinta oscura sobre papel claro): umbral fijo y recorte. */
+static uint8_t *printed_to_mask(const Gray *g, int *ow, int *oh)
+{
+    int x0 = g->w, y0 = g->h, x1 = -1, y1 = -1;
+    for (int y = 0; y < g->h; y++)
+        for (int x = 0; x < g->w; x++)
+            if (g->px[(size_t)y * g->w + x] < 128) {
+                if (x < x0) x0 = x;
+                if (y < y0) y0 = y;
+                if (x > x1) x1 = x;
+                if (y > y1) y1 = y;
+            }
+    if (x1 < 0)
+        return NULL;
+    *ow = x1 - x0 + 1;
+    *oh = y1 - y0 + 1;
+    uint8_t *m = malloc((size_t)(*ow) * (*oh));
+    for (int y = 0; y < *oh; y++)
+        for (int x = 0; x < *ow; x++)
+            m[(size_t)y * (*ow) + x] = g->px[(size_t)(y + y0) * g->w + x + x0] < 128;
+    return m;
+}
+
+/* Recorre DIR/<código>/<imagen>. Fotos (printed = 0): se convierten a contorno.
+ * Signos impresos (printed = 1): se binarizan tal cual y, si el nombre es
+ * <código>__<alto relativo>__..., se conserva su alto respecto al renglón. */
+int dataset_walk(const char *dir, DatasetCallback cb, void *ud, int printed)
 {
     DIR *d = opendir(dir);
     if (!d) {
@@ -259,10 +285,14 @@ int dataset_walk(const char *dir, DatasetCallback cb, void *ud)
             Gray g;
             if (gray_load(path, &g) == 0) {
                 int w, h;
-                uint8_t *m = photo_to_mask(&g, &w, &h);
+                uint8_t *m = printed ? printed_to_mask(&g, &w, &h) : photo_to_mask(&g, &w, &h);
                 gray_free(&g);
+                float relh = -1.0f;
+                const char *sep = printed ? strstr(files[i], "__") : NULL;
+                if (sep)
+                    relh = strtof(sep + 2, NULL);
                 if (m) {
-                    cb(code, i, m, w, h, ud);
+                    cb(code, i, m, w, h, relh > 0 ? relh : -1.0f, ud);
                     free(m);
                     total++;
                 } else {

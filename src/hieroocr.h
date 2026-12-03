@@ -144,6 +144,7 @@ typedef struct {
     int         train;          /* --entrenar */
     int         evaluate;       /* --evaluar */
     const char *dataset;        /* carpeta de fotos por código Gardiner (-D) */
+    const char *printed;        /* carpeta de signos impresos de una edición, por código (-I) */
     int         no_lm;          /* no usar el corpus para reordenar candidatos */
     int         reading;        /* --lectura: añadir la lectura de cada renglón al MdC */
     const char *data_dir;       /* carpeta con el diccionario y el corpus de OpenGlyph */
@@ -218,10 +219,10 @@ const SignInfo *sign_find(const char *code);
 
 /* dataset.c: conjuntos de fotos organizados por carpetas de código Gardiner */
 typedef void (*DatasetCallback)(const char *code, int index, const uint8_t *mask,
-                                int w, int h, void *ud);
+                                int w, int h, float relh, void *ud);
 uint8_t *photo_to_mask(const Gray *g, int *w, int *h);
 int      code_from_folder(const char *name, char *code);
-int      dataset_walk(const char *dir, DatasetCallback cb, void *ud);
+int      dataset_walk(const char *dir, DatasetCallback cb, void *ud, int printed);
 
 /* train.c: entrenamiento con variantes y evaluación */
 int ts_load_model(TemplateSet *ts, const char *path);

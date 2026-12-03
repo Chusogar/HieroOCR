@@ -132,6 +132,8 @@ static void usage(const char *prog)
         "  -D CARPETA   añade al entrenamiento un conjunto de fotos organizado en\n"
         "               carpetas por código Gardiner (p. ej. EgyptianHieroglyphicText/dataset);\n"
         "               con --evaluar, mide el acierto con 1 de cada 5 fotos reservadas\n"
+        "  -I CARPETA   añade al entrenamiento signos impresos de una edición, en\n"
+        "               carpetas por código (CÓDIGO__altorel__*.png; p. ej. datos/ediciones/budge)\n"
         "  --evaluar    mide el acierto del modelo con muestras sintéticas nuevas\n"
         "  --buscar Q   busca en el diccionario y el corpus de OpenGlyph: signos\n"
         "               (\"G17 D21\", \"nfr-f:r\", ? = cualquiera), transliteración o traducción\n"
@@ -180,7 +182,7 @@ int main(int argc, char **argv)
     const char *search = NULL;
     Rect zone = {0, 0, -1, -1};
     int c;
-    while ((c = getopt_long(argc, argv, "o:gr:p:f:U:t:FAj:a:RBuT:m:L:D:h", longopts, NULL)) != -1) {
+    while ((c = getopt_long(argc, argv, "o:gr:p:f:U:t:FAj:a:RBuT:m:L:D:I:h", longopts, NULL)) != -1) {
         switch (c) {
         case 'o': o.output = optarg; break;
         case 'g': o.gui = 1; break;
@@ -223,6 +225,7 @@ int main(int argc, char **argv)
         case 'm': o.model = optarg; break;
         case 'L': o.list = optarg; break;
         case 'D': o.dataset = optarg; break;
+        case 'I': o.printed = optarg; break;
         case 'h': usage(argv[0]); return 0;
         default: usage(argv[0]); return 2;
         }
