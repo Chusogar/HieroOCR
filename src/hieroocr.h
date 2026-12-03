@@ -264,6 +264,8 @@ int  is_text_file(const char *path);
 int  mdc_file_lines(const char *path, char ***out);
 const char *sign_code(int id);
 int  sign_id_find(const char *code);
+float lm_pair_cost(int a, int b);      /* -log P(b|a) del corpus (0 si no hay corpus) */
+float lm_unigram_cost(int b);         /* -log P(b) */
 void translit_unicode(const char *mdc, char *out, size_t n);
 int  dict_parse_query(const char *q, int *ids, int max);
 int  dict_search_signs(const int *q, int m, DictHit *hits, int max, int *ntotal);

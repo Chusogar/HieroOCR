@@ -16,12 +16,19 @@ Uso
     hieroocr --buscar "G17 D21"                  buscar signos en OpenGlyph
     hieroocr -h                                  todas las opciones
 
+- hierorecon.exe reconstruye una pieza rota a partir de las fotos de sus fragmentos
+  (misma escala, sobre un fondo liso o PNG con transparencia), encajándolos por la
+  forma de los bordes y por el texto:
+    hierorecon -o pieza.png trozo1.jpg trozo2.jpg trozo3.jpg
+  Deja pieza.png (la pieza montada), pieza.txt (informe) y pieza.mdc (su texto).
+
 Las correcciones que hagas en la interfaz se guardan en la carpeta "plantillas" y
 mejoran las páginas siguientes.
 
 Contenido
 ---------
 hieroocr.exe            el programa
+hierorecon.exe          reconstrucción de piezas a partir de fragmentos
 SDL2*.dll               SDL2, SDL2_image, SDL2_ttf (licencia zlib)
 pdfium.dll              PDFium, para leer los PDF (BSD / Apache 2.0)
 datos/                  modelo, lista de Gardiner, diccionario y corpus de OpenGlyph
