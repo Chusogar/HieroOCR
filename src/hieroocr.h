@@ -201,6 +201,7 @@ int      ts_learn(TemplateSet *ts, const char *dir, const char *code,
                   const uint8_t *mask, int w, int h, float relh);
 uint32_t ts_codepoint(const TemplateSet *ts, const char *code);
 void     classify_glyph(Page *p, int gi, const TemplateSet *ts);
+void     classify_set_knn(int on);   /* 2 mejores plantillas por código (inscripciones) */
 void     classify_set_options(const Options *o);
 void     classify_page(Page *p, const TemplateSet *ts, int dir);
 void     classify_mask(const uint8_t *mask, int w, int h, float relh,

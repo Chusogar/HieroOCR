@@ -133,13 +133,14 @@ uint8_t *photo_to_mask(const Gray *g, int *ow, int *oh)
         }
     free(a);
 
-    /* Umbral adaptativo: el 16 % de píxeles con más gradiente, y nunca por debajo
+    /* Umbral adaptativo: el 26 % de píxeles con más gradiente (medido con las fotos
+     * reservadas: 16 % → 26 % sube el acierto unos 3 puntos), y nunca por debajo
      * del 22 % del máximo (así la textura de la piedra no entra). */
     size_t n = (size_t)w * h;
     float *sorted = malloc(sizeof(float) * n);
     memcpy(sorted, mag, sizeof(float) * n);
     qsort(sorted, n, sizeof(float), cmp_float);
-    float thr = sorted[(size_t)(n * 0.84)];
+    float thr = sorted[(size_t)(n * 0.74)];
     float mx = sorted[n - 1];
     free(sorted);
     if (thr < 0.22f * mx)
