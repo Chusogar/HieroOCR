@@ -747,6 +747,7 @@ int corpus_best_line(const int *s, int n, float *ratio)
 /* ---------- modelo de lengua ---------- */
 
 static float g_lambda = 0.012f;   /* peso del modelo frente a la puntuación visual */
+static float g_edition_sure = 0.03f;   /* por debajo, un signo de la edición no se toca */
 
 int lm_ready(void) { return g_lm_ready; }
 
@@ -768,6 +769,9 @@ int lm_rerank_page(Page *p, const Options *o, const TemplateSet *ts)
     const char *lam = getenv("HIEROOCR_LAMBDA");
     if (lam)
         g_lambda = (float)atof(lam);
+    const char *es = getenv("HIEROOCR_UMBRAL_EDICION");
+    if (es)
+        g_edition_sure = (float)atof(es);
     int changed = 0;
     int *ord = malloc(sizeof(int) * (size_t)p->ng);
     float (*cost)[NCAND] = malloc(sizeof(float[NCAND]) * (size_t)p->ng);
@@ -780,7 +784,12 @@ int lm_rerank_page(Page *p, const Options *o, const TemplateSet *ts)
             continue;
         for (int i = 0; i < m; i++) {
             Glyph *g = &p->g[ord[i]];
-            if (g->manual || g->ncand == 0) {
+            /* casi idéntico a un signo de la misma edición (aprendido o de una edición
+             * impresa del modelo): la forma manda y el corpus no lo cambia */
+            const Template *t0 = g->ncand > 0 ? &ts->t[g->cand[0]] : NULL;
+            int seguro = t0 && (t0->user || t0->variant == 21) && g->cand_score[0] < g_edition_sure &&
+                         strcmp(g->code, t0->code) == 0;
+            if (g->manual || g->ncand == 0 || seguro) {
                 nc[i] = 1;
                 cid[i][0] = sign_id(g->code[0] ? g->code : "?");
             } else {
@@ -789,7 +798,7 @@ int lm_rerank_page(Page *p, const Options *o, const TemplateSet *ts)
                     cid[i][k] = sign_id(ts->t[g->cand[k]].code);
             }
             for (int k = 0; k < nc[i]; k++) {
-                float vis = (g->manual || g->ncand == 0) ? 0 : g->cand_score[k];
+                float vis = (g->manual || g->ncand == 0 || seguro) ? 0 : g->cand_score[k];
                 float bestc = 1e30f;
                 int bk = 0;
                 if (i == 0) {
@@ -813,7 +822,7 @@ int lm_rerank_page(Page *p, const Options *o, const TemplateSet *ts)
                 k = j;
         for (int i = m - 1; i >= 0; i--) {
             Glyph *g = &p->g[ord[i]];
-            if (!g->manual && g->ncand > 0) {
+            if (!g->manual && g->ncand > 0 && nc[i] > 1) {
                 const char *code = ts->t[g->cand[k]].code;
                 if (strcmp(code, g->code) != 0) {
                     snprintf(g->code, CODE_LEN, "%s", code);

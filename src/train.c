@@ -28,6 +28,7 @@
 #define EVAL_SIZE    56      /* px de la fuente al evaluar (otra resolución) */
 #define NBITS        ((NORM * NORM + 7) / 8)
 #define VARIANT_PHOTO 20     /* plantilla sacada de una fotografía del conjunto de datos */
+#define VARIANT_PRINT 21     /* signo de una edición impresa (-I) */
 
 static const char *variant_names[] = {
     "original", "contorno fino", "contorno grueso", "trazo grueso", "trazo fino",
@@ -241,10 +242,11 @@ typedef struct {
     FILE *f;
     int32_t n;
     int photos, holdout;      /* holdout: 1 = omitir las fotos de prueba (índice % 5 == 4) */
+    int variant;              /* VARIANT_PHOTO o VARIANT_PRINT */
     TemplateSet *ts;          /* si no es NULL, se añaden aquí en vez de escribirse */
 } PhotoSink;
 
-static void photo_record(const char *code, int index, const uint8_t *mask, int w, int h, void *ud)
+static void photo_record(const char *code, int index, const uint8_t *mask, int w, int h, float relh, void *ud)
 {
     PhotoSink *ps = ud;
     if (ps->holdout && index % 5 == 4)
@@ -258,17 +260,17 @@ static void photo_record(const char *code, int index, const uint8_t *mask, int w
         snprintf(t->code, CODE_LEN, "%s", code);
         t->cp = si ? si->cp : 0;
         t->common = 1;
-        t->variant = VARIANT_PHOTO;
-        t->relh = -1.0f;
+        t->variant = (uint8_t)ps->variant;
+        t->relh = relh;
     } else {
         ModelRec r;
         memset(&r, 0, sizeof r);
         snprintf(r.code, CODE_LEN, "%s", code);
         r.cp = si ? si->cp : 0;
         r.common = 1;
-        r.variant = VARIANT_PHOTO;
+        r.variant = (uint8_t)ps->variant;
         r.aspect = (float)w / (float)h;
-        r.relh = -1.0f;   /* las fotos no dicen nada del tamaño relativo */
+        r.relh = relh;   /* las fotos no dicen nada del tamaño relativo (-1); los impresos, sí */
         pack_bits(nm, r.bits);
         fwrite(&r, sizeof r, 1, ps->f);
         ps->n++;
@@ -358,10 +360,18 @@ int train_model(const Options *o)
     int nphotos = 0;
     if (o->dataset) {
         fprintf(stderr, "Añadiendo las fotografías de %s (contornos)...\n", o->dataset);
-        PhotoSink ps = {f, n, 0, 0, NULL};
-        dataset_walk(o->dataset, photo_record, &ps);
+        PhotoSink ps = {f, n, 0, 0, VARIANT_PHOTO, NULL};
+        dataset_walk(o->dataset, photo_record, &ps, 0);
         n = ps.n;
         nphotos = ps.photos;
+    }
+    int nprinted = 0;
+    if (o->printed) {
+        fprintf(stderr, "Añadiendo los signos impresos de %s...\n", o->printed);
+        PhotoSink ps = {f, n, 0, 0, VARIANT_PRINT, NULL};
+        dataset_walk(o->printed, photo_record, &ps, 1);
+        n = ps.n;
+        nprinted = ps.photos;
     }
     fseek(f, 9, SEEK_SET);
     fwrite(&n, 4, 1, f);
@@ -379,6 +389,8 @@ int train_model(const Options *o)
         fprintf(stderr, "  variante %-22s %d\n", variant_names[v], per_variant[v]);
     if (nphotos)
         fprintf(stderr, "  fotografías (contornos)         %d\n", nphotos);
+    if (nprinted)
+        fprintf(stderr, "  signos impresos de ediciones    %d\n", nprinted);
     return 0;
 }
 
@@ -535,8 +547,9 @@ typedef struct {
     int total, f1, f5, b1, b5, unknown;
 } PhotoEval;
 
-static void photo_test(const char *code, int index, const uint8_t *mask, int w, int h, void *ud)
+static void photo_test(const char *code, int index, const uint8_t *mask, int w, int h, float relh, void *ud)
 {
+    (void)relh;
     PhotoEval *pe = ud;
     if (index % 5 != 4)
         return;   /* sólo las fotos reservadas */
@@ -560,7 +573,7 @@ int evaluate_photos(const Options *o, const TemplateSet *model)
     TemplateSet font = {0}, both = {0};
     font.view = 1;
     for (int i = 0; i < model->n; i++)
-        if (model->t[i].variant != VARIANT_PHOTO && !model->t[i].user) {
+        if (model->t[i].variant < VARIANT_PHOTO && !model->t[i].user) {
             if (font.n == font.cap) {
                 font.cap = font.cap ? font.cap * 2 : 4096;
                 font.t = realloc(font.t, sizeof(Template) * (size_t)font.cap);
@@ -576,11 +589,11 @@ int evaluate_photos(const Options *o, const TemplateSet *model)
         memcpy(t->ink, font.t[i].ink, sizeof(uint16_t) * (size_t)t->nink);
     }
     fprintf(stderr, "Preparando las fotografías de entrenamiento (4 de cada 5 por clase)...\n");
-    PhotoSink ps = {NULL, 0, 0, 1, &both};
-    dataset_walk(o->dataset, photo_record, &ps);
+    PhotoSink ps = {NULL, 0, 0, 1, VARIANT_PHOTO, &both};
+    dataset_walk(o->dataset, photo_record, &ps, 0);
     fprintf(stderr, "Clasificando las fotografías reservadas (1 de cada 5)...\n");
     PhotoEval pe = {&font, &both, 0, 0, 0, 0, 0, 0};
-    dataset_walk(o->dataset, photo_test, &pe);
+    dataset_walk(o->dataset, photo_test, &pe, 0);
     free(font.t);
     ts_free(&both);
     if (!pe.total)

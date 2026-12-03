@@ -231,6 +231,55 @@ en un trabajo, cita a los autores:
 > Hieroglyphic Texts through Focused Generic Segmentation and Cross-Validation Voting*.
 > Applied Soft Computing, 171, 112793. https://doi.org/10.1016/j.asoc.2025.112793
 
+### Entrenamiento con una edición impresa: Budge, *An Egyptian Reading Book* (1896)
+
+El modelo incluye **3 597 signos recortados de un libro real**: E. A. Wallis Budge,
+*An Egyptian Reading Book for Beginners* (Londres, 1896; dominio público, escaneado
+por Internet Archive), impreso con la tipografía jeroglífica de Holzhausen (Viena),
+la misma de muchas gramáticas y ediciones de finales del XIX y principios del XX.
+Están en `datos/ediciones/budge/<código>/` y `make entrenar` los añade al modelo
+(`-I datos/ediciones/budge`) como plantillas de «edición impresa», que pesan algo
+más que las de la fuente y conservan su alto relativo al renglón.
+
+Cómo se hicieron (herramientas en `herramientas/ediciones/`):
+
+1. Se reconocieron las 332 páginas jeroglíficas (63-394) con el modelo anterior,
+   exportando cada signo (`HIEROOCR_EXPORTAR_SIGNOS=carpeta`): 265 000 recortes.
+2. Se quitaron las letras (las transliteraciones del pie de página, con la capa de
+   texto del PDF y la altura de los renglones) y se **agruparon** los 88 500 signos
+   restantes en 1 500 racimos de formas casi iguales (`cargar.py`, `agrupar.py`).
+3. Cada racimo se **revisó a ojo** con láminas (`mosaico.py`, `zoom.py`): el código
+   propuesto por el reconocedor se corrigió donde estaba mal (p. ej. la espiral *w*
+   Z7, que salía como Aa1; el brazo *ꜥ* D36, que salía como M3/F18; el buitre G1,
+   que salía como búho G17) y se descartó lo dudoso, las letras, números y signos
+   pegados. Las decisiones están en `revision_budge.txt`. Quedan 68 signos
+   frecuentes (Z1, X1, N35, M17, D21, G17, Z7, G1, D36, I9, S29, B1, A1, A2...).
+4. De cada racimo se guardan hasta 6 ejemplos (≤ 150 por signo) de las páginas
+   de entrenamiento (`etiquetar.py`); las páginas 65, 70, 75... (1 de cada 5)
+   se reservan para medir.
+
+Acierto en las **66 páginas reservadas** (11 727 signos de esos 68 códigos;
+`evaluar.sh` y `puntuar.py`):
+
+| | 1er candidato | código final (con el corpus) | entre los 5 primeros |
+|---|---|---|---|
+| modelo anterior (fuente Noto) | 52,8 % | 75,7 % | 84,7 % |
+| con los signos de Budge | **98,8 %** | **98,8 %** | **99,9 %** |
+
+Las cifras valen para los signos frecuentes de esta tipografía; los signos raros,
+que no están entre los 68, siguen dependiendo de la fuente. Con el modelo nuevo
+el sentido de lectura de estas páginas se detecta bien (antes salía de derecha a
+izquierda). En las muestras sintéticas de la fuente Noto el acierto apenas cambia
+(82,4 % → 81,5 %).
+
+Para que el corpus de OpenGlyph no estropee lo que ya se ve bien, un signo casi
+idéntico a uno de la edición (puntuación < 0,03; `HIEROOCR_UMBRAL_EDICION`) ya no
+se cambia al reordenar con el corpus: sin esto el corpus bajaba el acierto final de
+99 % a 92 % en este libro (V31→D21, O34→N35, B1→A40...).
+
+Para entrenar con otra edición: carpetas `<código>/<código>__<alto relativo>__*.png`
+con el signo en negro sobre blanco, y `./hieroocr --entrenar -I carpeta`.
+
 ### Plantillas
 
 - **Del modelo entrenado**: `datos/modelo_fotos.hmod` si existe, si no `datos/modelo.hmod`;

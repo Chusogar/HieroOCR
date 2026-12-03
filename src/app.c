@@ -173,6 +173,47 @@ static void debug_dump(const Page *p)
     SDL_FreeSurface(s);
 }
 
+/* HIEROOCR_EXPORTAR_SIGNOS=carpeta: guarda cada signo reconocido (su máscara de tinta,
+ * su caja, renglón, código y candidatos) para preparar el entrenamiento con una
+ * edición: <carpeta>/pNNNN.tsv y pNNNN.bin (por signo: ancho, alto y un byte por píxel). */
+static void export_glyphs(const Page *p, const TemplateSet *ts)
+{
+    const char *dir = getenv("HIEROOCR_EXPORTAR_SIGNOS");
+    struct stat st;
+    if (!dir || stat(dir, &st) != 0 || !S_ISDIR(st.st_mode))
+        return;
+    char a[1200], b[1200];
+    snprintf(a, sizeof a, "%s/p%04d.tsv", dir, p->pageno);
+    snprintf(b, sizeof b, "%s/p%04d.bin", dir, p->pageno);
+    FILE *ft = fopen(a, "w"), *fb = fopen(b, "wb");
+    if (!ft || !fb) {
+        if (ft) fclose(ft);
+        if (fb) fclose(fb);
+        return;
+    }
+    for (int i = 0; i < p->ng; i++) {
+        const Glyph *g = &p->g[i];
+        if (!g->alive)
+            continue;
+        uint8_t *m = NULL;
+        int w = 0, h = 0;
+        if (glyph_mask(p, i, &m, &w, &h) != 0 || !m)
+            continue;
+        int32_t wh[2] = {w, h};
+        fwrite(wh, 4, 2, fb);
+        fwrite(m, 1, (size_t)w * h, fb);
+        free(m);
+        const Line *ln = g->line >= 0 && g->line < p->nlines ? &p->lines[g->line] : NULL;
+        fprintf(ft, "%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.1f\t%s\t%.4f", p->pageno, i, g->line, g->r.x0, g->r.y0,
+                g->r.x1, g->r.y1, ln ? ln->q : 0.0f, g->code[0] ? g->code : "-", g->score);
+        for (int k = 0; k < g->ncand && k < 5; k++)
+            fprintf(ft, "\t%s:%.4f", ts->t[g->cand[k]].code, g->cand_score[k]);
+        fputc('\n', ft);
+    }
+    fclose(ft);
+    fclose(fb);
+}
+
 int process_page(Page *p, const Options *o, const TemplateSet *ts)
 {
     if (p->processed)
@@ -190,6 +231,7 @@ int process_page(Page *p, const Options *o, const TemplateSet *ts)
     }
     p->processed = 1;
     debug_dump(p);
+    export_glyphs(p, ts);
     int ncol = 0;
     for (int l = 0; l < p->nlines; l++)
         ncol += p->lines[l].vertical;

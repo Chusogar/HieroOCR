@@ -13,7 +13,7 @@ src/%.o: src/%.c src/hieroocr.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 entrenar: hieroocr
-	./hieroocr --entrenar
+	./hieroocr --entrenar -I datos/ediciones/budge
 
 # Modelo con las fotografías de R. Fuentes-Ferrer et al. (EgyptianHieroglyphicText).
 DATASET_REPO = https://github.com/rfuentesfe/EgyptianHieroglyphicText
@@ -21,7 +21,7 @@ DATASET_DIR  = terceros/EgyptianHieroglyphicText
 
 entrenar-fotos: hieroocr
 	test -d $(DATASET_DIR) || git clone --depth 1 $(DATASET_REPO) $(DATASET_DIR)
-	./hieroocr --entrenar -D $(DATASET_DIR)/dataset -m datos/modelo_fotos.hmod
+	./hieroocr --entrenar -I datos/ediciones/budge -D $(DATASET_DIR)/dataset -m datos/modelo_fotos.hmod
 
 clean:
 	rm -f $(OBJ) hieroocr
