@@ -516,6 +516,7 @@ terminal, sin `-g`, se sigue reconociendo la página entera.)
 | Buscar la selección en OpenGlyph | B |
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
 | Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
+| Marcar un signo completo y escribir su código | botón **Marcar signo** (K), arrastrar un rectángulo alrededor del signo y escribir el código (o **Lista de Gardiner**) |
 | Rodear signos con el dedo, el lápiz o el ratón y buscarlos | botón **Rodear** y dibujar un círculo o una elipse alrededor |
 | Escribir en la página la transliteración y la traducción | tocar una palabra del diccionario con sus signos seleccionados · **Quitar la traducción de la página** |
 | Ver el renglón por palabras | botón **Palabras** (W) |
@@ -549,6 +550,16 @@ moviendo y ampliando la página.
 |---|---|
 | ![Resultados de buscar dos signos rodeados: palabras del diccionario y renglones del corpus donde aparecen](docs/capturas/rodear-resultados.png) | ![Lista de Gardiner al escribir un código: secciones A…Aa y el filtro «G1» con los pájaros G1 a G19](docs/capturas/lista-gardiner.png) |
 | Resultados de la búsqueda: diccionario y corpus | **Escribir código → Lista de Gardiner** |
+
+Con **Marcar signo** se arrastra un rectángulo alrededor de un **signo completo** que la
+segmentación ha partido en trozos, ha juntado con otro o no ha visto: toda la tinta de
+dentro pasa a ser un solo signo (los signos que tenían su centro dentro se unen, y se
+recogen los trozos que se habían descartado como motas). Después se abre el campo
+**Código Gardiner**, con los candidatos ya calculados para el nuevo signo y el botón
+**Lista de Gardiner**; al aceptar, el signo queda corregido (azul) y, con *Aprender*,
+se guarda como plantilla. Funciona en una página o zona ya reconocida.
+
+![Marcar signo: tres trazos que la segmentación había separado, marcados como un solo signo; sale el campo Código Gardiner y el primer candidato es Z3](docs/capturas/marcar-signo.png)
 
 ### Proyectos y exportación
 
