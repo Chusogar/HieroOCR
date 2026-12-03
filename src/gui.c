@@ -28,7 +28,7 @@ enum {
     A_NONE, A_OPEN, A_CAMERA, A_PREV_PAGE, A_NEXT_PAGE, A_FIT, A_LEARN, A_RECLASS, A_SAVE, A_SAVE_PROJ,
     A_PREV_SIGN, A_NEXT_SIGN, A_EDIT, A_DELETE, A_MERGE, A_EDIT_OK, A_EDIT_CANCEL,
     A_DICT, A_DICT_CLOSE, A_DICT_EDIT, A_DICT_GO, A_EXTEND, A_SEARCH_SEL,
-    A_DIR, A_LAYOUT, A_ZONE,
+    A_DIR, A_LAYOUT, A_ZONE, A_ZONE_ALL, A_ZONE_DEL,
     A_MULTI, A_SEL_BACK, A_SEL_CLEAR, A_WORDS, A_LINE_PREV, A_LINE_NEXT, A_LINE_DIR,
     A_COPY_CODES, A_COPY_UNI,
     A_CAND,                         /* A_CAND + k: candidato k */
@@ -474,8 +474,12 @@ static int toolbar(Gui *g, int ww, int draw)
         b[n++] = (BtnSpec){g->o->layout == LAYOUT_ROWS ? "Texto: renglones"
                            : g->o->layout == LAYOUT_COLS ? "Texto: columnas" : "Texto: auto",
                            A_LAYOUT, g->o->layout != LAYOUT_AUTO ? B_ON : B_NORMAL};
-        b[n++] = (BtnSpec){cp && cp->roi.x1 >= 0 ? "Quitar zona" : g->zoning ? "Marca la zona…" : "Zona",
-                           A_ZONE, g->zoning || (cp && cp->roi.x1 >= 0) ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){g->zoning ? "Marca la zona…" : cp && cp->roi.x1 >= 0 ? "Otra zona" : "Zona",
+                           A_ZONE, g->zoning || (cp && !cp->processed) ? B_ON : B_NORMAL};
+        if (g->zoning)
+            b[n++] = (BtnSpec){"Toda la página", A_ZONE_ALL, B_NORMAL};
+        else if (cp && cp->roi.x1 >= 0)
+            b[n++] = (BtnSpec){"Quitar zona", A_ZONE_DEL, B_NORMAL};
         b[n++] = (BtnSpec){g->lasso ? "Rodear: sí" : "Rodear", A_LASSO, g->lasso ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->learn ? "Aprender: sí" : "Aprender: no", A_LEARN, g->learn ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
@@ -904,7 +908,21 @@ static int load_page(Gui *g, int i)
     if (!g->doc || i < 0 || i >= g->doc->np)
         return -1;
     Page *p = &g->doc->pages[i];
-    if (!p->processed) {
+    /* Al abrir sólo se muestra la imagen: se reconoce lo que se marque con «Zona»
+     * (en las capturas de prueba, la página entera, como antes). */
+    int recognize = p->roi.x1 >= 0 || (g->o->screenshot && !getenv("HIEROOCR_SIN_RECONOCER"));
+    if (!p->processed && !recognize) {
+        if (i != g->cur)
+            sel_single(g, -1);
+        if (!p->gray.px) {
+            if (gray_load(p->path, &p->gray) != 0) {
+                snprintf(g->status, sizeof g->status, "No se puede leer la página %d.", p->pageno);
+                return -1;
+            }
+            if (p->photo || g->o->flatten)
+                gray_flatten(&p->gray);
+        }
+    } else if (!p->processed) {
         if (i != g->cur)
             sel_single(g, -1);   /* la selección es de otra página */
         char msg[96];
@@ -946,6 +964,12 @@ static int load_page(Gui *g, int i)
     for (int l = 0; l < p->nlines; l++) {
         ncol += p->lines[l].vertical;
         nrtl += p->lines[l].rtl;
+    }
+    if (!p->processed) {
+        snprintf(g->status, sizeof g->status, "Sin reconocer: pulsa «Zona» y marca el texto que quieres "
+                 "reconocer (o «Toda la página»).");
+        fit_page(g);
+        return 0;
     }
     char what[96];
     if (ncol && ncol < p->nlines)
@@ -1678,7 +1702,28 @@ static void save_mdc(Gui *g)
     const char *path = platform_mdc_path(g->o);
     render(g, "Generando el MdC...");
     Str out = {0};
-    doc_to_mdc(g->doc, g->o, g->ts, &out);
+    int np = 0;   /* sólo lo reconocido (con «Zona»); el resto de páginas no se toca */
+    int last = -1;
+    for (int i = 0; i < g->doc->np; i++)
+        if (g->doc->pages[i].processed) {
+            np++;
+            last = i;
+        }
+    for (int i = 0; i < g->doc->np; i++) {
+        Page *pg = &g->doc->pages[i];
+        if (!pg->processed)
+            continue;
+        if (np > 1 || g->doc->np > 1) {
+            char hdr[64];
+            snprintf(hdr, sizeof hdr, "++página %d+s-!\n", pg->pageno);
+            str_puts(&out, hdr);
+        }
+        page_to_mdc(pg, g->o, &out, i == last);
+    }
+    if (!np) {
+        snprintf(g->status, sizeof g->status, "No hay nada reconocido: marca antes una zona con «Zona».");
+        return;
+    }
     FILE *f = fopen(path, "w");
     if (!f) {
         snprintf(g->status, sizeof g->status, "No se puede escribir %s", path);
@@ -1997,12 +2042,22 @@ static void do_action(Gui *g, int a)
         g->o->layout = g->o->layout == LAYOUT_AUTO ? LAYOUT_ROWS : g->o->layout == LAYOUT_ROWS ? LAYOUT_COLS : LAYOUT_AUTO;
         reprocess(g);
         break;
-    case A_ZONE:
-        if (p && p->roi.x1 >= 0) {
+    case A_ZONE_ALL:   /* la página entera, sin recortar */
+        if (p) {
+            g->zoning = g->zdrag = 0;
+            p->roi = (Rect){0, 0, p->gray.w > 0 ? p->gray.w - 1 : 1 << 20, p->gray.h > 0 ? p->gray.h - 1 : 1 << 20};
+            reprocess(g);
+        }
+        break;
+    case A_ZONE_DEL:   /* sin zona, la página queda sin reconocer */
+        if (p) {
             p->roi = (Rect){0, 0, -1, -1};
             g->zoning = 0;
             reprocess(g);
-        } else if (p) {
+        }
+        break;
+    case A_ZONE:
+        if (p) {
             g->zoning = !g->zoning;
             g->zdrag = 0;
             snprintf(g->status, sizeof g->status, "%s", g->zoning
@@ -3713,6 +3768,12 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                         g->sel = keep;
                     }
                 }
+            }
+            static int toda_hecha;   /* «Zona» y «Toda la página» en una página sin reconocer */
+            if (getenv("HIEROOCR_PRUEBA_TODA") && !toda_hecha && cur_page(g) && !cur_page(g)->processed) {
+                toda_hecha = 1;
+                do_action(g, A_ZONE);
+                do_action(g, A_ZONE_ALL);
             }
             const char *zp = getenv("HIEROOCR_PRUEBA_ZONA");
             static int zona_hecha;

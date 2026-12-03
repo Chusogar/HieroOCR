@@ -218,6 +218,7 @@ int process_page(Page *p, const Options *o, const TemplateSet *ts)
 {
     if (p->processed)
         return 0;
+    gray_free(&p->gray);   /* (la interfaz puede haberla cargado sólo para mostrarla) */
     if (gray_load(p->path, &p->gray))
         return -1;
     if (p->photo || o->flatten)

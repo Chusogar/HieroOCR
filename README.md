@@ -433,6 +433,12 @@ omiten.
 
 ## Interfaz
 
+**Al abrir un archivo sólo se muestra la imagen: no se reconoce nada.** Se reconoce lo
+que se marque con **Zona** (arrastrando sobre la imagen) o, en ese mismo modo, con
+**Toda la página**. **Otra zona** marca una nueva en su lugar y **Quitar zona** deja la
+página otra vez sin reconocer. **Exportar MdC** sólo incluye lo reconocido. (En la
+terminal, sin `-g`, se sigue reconociendo la página entera.)
+
 | Acción | Tecla / ratón |
 |---|---|
 | Seleccionar signo | clic izquierdo · Tab / Mayús+Tab |
