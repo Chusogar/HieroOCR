@@ -34,6 +34,12 @@ for s in $SRC; do FILES="$FILES $RAIZ/src/$s.c"; done
 echo "Compilando hieroocr.exe..."
 $CC -O2 -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE $INC $FILES -o "$OUT/hieroocr.exe" \
     $LIB -lSDL2_ttf -lSDL2_image -lSDL2 -lm -static-libgcc
+# hierorecon.exe: reconstrucción de piezas a partir de fragmentos (misma biblioteca)
+LIBFILES=""
+for s in $SRC; do [ "$s" = main ] || [ "$s" = gui ] || LIBFILES="$LIBFILES $RAIZ/src/$s.c"; done
+echo "Compilando hierorecon.exe..."
+$CC -O2 -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE $INC $LIBFILES "$RAIZ/src/reconstruir.c" -o "$OUT/hierorecon.exe" \
+    $LIB -lSDL2_ttf -lSDL2_image -lSDL2 -lm -static-libgcc
 
 cp "$DEP/SDL2-$SDL/$P/bin/SDL2.dll" "$DEP/SDL2_image-$IMG/$P/bin/SDL2_image.dll" \
    "$DEP/SDL2_ttf-$TTF/$P/bin/SDL2_ttf.dll" "$DEP/pdfium/bin/pdfium.dll" "$OUT/"

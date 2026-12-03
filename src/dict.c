@@ -761,6 +761,16 @@ static float lm_cost(int a, int b)
     return -logf(p);
 }
 
+/* Para otros programas (hierorecon): coste -log P(b|a) del corpus y -log P(b). */
+float lm_pair_cost(int a, int b) { return g_lm_ready ? lm_cost(a, b) : 0.0f; }
+float lm_unigram_cost(int b)
+{
+    if (!g_lm_ready)
+        return 0.0f;
+    float pb = (float)((b >= 0 && b < HSIZE ? g_uni[b] : 0) + 0.5) / (float)(g_ntok + 0.5 * g_ncodes);
+    return -logf(pb);
+}
+
 /* Reordena los candidatos de cada renglón (no toca los corregidos a mano). */
 int lm_rerank_page(Page *p, const Options *o, const TemplateSet *ts)
 {

@@ -390,6 +390,79 @@ las 26 páginas de *Los dos hermanos* de Moldenke (11 635 signos), el acierto pa
 no hacer trampa (`HIEROOCR_CORPUS_EXCLUIR="Two Brothers"`). Se desactiva con
 `--sin-corpus`; `HIEROOCR_LAMBDA` cambia el peso del corpus (0,012).
 
+## Reconstrucción de piezas a partir de fragmentos (`hierorecon`)
+
+`hierorecon` es un segundo programa, con la misma biblioteca, los mismos modelos y el
+mismo diccionario y corpus que hieroocr, que **reconstruye virtualmente una pieza
+rota** (estela, relieve, papiro, página) a partir de las fotos o escaneos de sus
+fragmentos, encajándolos por la **forma de los bordes** y por el **texto**:
+
+```
+make hierorecon
+hierorecon -o pieza.png trozo1.jpg trozo2.jpg trozo3.jpg ...
+```
+
+| Fragmentos (fotos sueltas, girados al azar) | Pieza reconstruida |
+|---|---|
+| ![Ocho fragmentos de una estela fotografiados sueltos, cada uno girado](docs/capturas/reconstruccion-fragmentos.png) | ![La estela montada con seis de los ocho fragmentos en su sitio y el contorno de cada uno; a la derecha, dos fragmentos que encajan entre sí pero no con el resto](docs/capturas/reconstruccion-pieza.png) |
+
+Deja tres archivos: `pieza.png` (la pieza montada; con `--contornos`, el borde de cada
+fragmento en color), `pieza.txt` (informe: qué fragmentos encajan, con qué giro y
+posición, cuánto borde comparten, qué dice el texto de cada encaje y el texto de cada
+fragmento) y `pieza.mdc` (el texto de la pieza entera, reconocido ya montada).
+
+Cómo encaja:
+
+1. **Silueta** de cada fragmento: la transparencia de un PNG o, en una foto, la
+   diferencia con el color del fondo (el de los bordes de la foto, o `--fondo R,G,B`).
+2. **Bordes complementarios**: el contorno se remuestrea cada 3 px y se calcula su
+   curvatura. Dos fragmentos que encajan tienen un tramo de borde en el que la
+   curvatura de uno es la del otro cambiada de signo y recorrida al revés. Para cada
+   tramo candidato se calcula el giro y el desplazamiento por mínimos cuadrados y se
+   afina (ICP). Un punto de contacto sólo cuenta si las tangentes son opuestas, las
+   curvaturas complementarias y el borde no es recto: así no encajan entre sí los
+   bordes originales de la pieza (aserrados, labrados o el canto de una página), ni dos
+   bordes convexos que se rozan. Los encajes en que un fragmento se monta sobre el
+   otro se descartan.
+3. **Texto**, con el reconocedor de hieroocr: la dirección de los renglones (perfil de
+   proyección), el giro que deja el texto derecho (el que da signos más parecidos al
+   modelo, probando los cuatro), el tamaño de los signos y la posición de cada
+   renglón. En un encaje, los renglones de los dos fragmentos deben quedar paralelos y
+   en la misma rejilla (un renglón que sigue en el otro fragmento, a la misma altura);
+   y el último signo de un lado y el primero del otro se puntúan con los bigramas del
+   corpus de OpenGlyph. El texto confirma o desmiente un encaje, pero no decide solo:
+   renglones paralelos y equidistantes también coinciden desplazados uno. Un
+   fragmento cuyo texto no parece fiable (signos de otro tamaño que en los demás) se
+   encaja sólo por la forma.
+4. **Montaje**: se van uniendo grupos de fragmentos, cada vez la unión con más apoyo,
+   es decir, la suma de todos los encajes candidatos que coinciden con esa colocación
+   (uno falso rara vez lo confirman los vecinos). Lo dudoso se deja suelto, a la
+   derecha, en vez de colocarlo mal. Al final se endereza la pieza con el texto.
+
+Opciones: `--hueco PX` (el hueco que puede quedar entre fragmentos por bordes
+mellados; 8), `--sin-texto` (sólo la forma), `--max PX` (tamaño de trabajo; 1600),
+`-m`, `-t` y `--sin-corpus` como en hieroocr, `-v` explica cada paso. Las fotos han
+de estar **a la misma escala** y ser de la misma cara.
+
+**Pruebas** (`herramientas/reconstruccion/`): `fragmentar.py` rompe una imagen en
+fragmentos irregulares, cada uno girado al azar sobre un fondo liso, y puede mellar los
+bordes de rotura (`--desgaste PX`); `evaluar.py` compara el informe con la verdad.
+Resultados (con texto):
+
+| Prueba | Fragmentos colocados | Encajes correctos |
+|---|---|---|
+| página de Budge, 6 y 10 fragmentos, roturas limpias | 16 de 16 | 14 de 14 |
+| página, 6–10 fragmentos, bordes mellados 4–8 px | 32 de 32 | 28 de 28 |
+| estela, 5 fragmentos, roturas limpias | 5 de 5 | 4 de 4 |
+| estela, 6–8 fragmentos, bordes mellados 3–6 px | 16 de 22 | 11 de 13 |
+
+Con bordes mellados el giro de cada encaje puede desviarse uno o dos grados, y en una
+cadena larga de fragmentos los errores se suman. En la estela, el texto apenas ayuda
+(relieve, columnas cortas), y con sólo la forma el resultado es casi el mismo; en la
+página resuelve algún caso que la forma sola no. Con fragmentos reales, con material
+perdido entre ellos o fotografiados a escalas distintas, hay que esperar más
+fragmentos sueltos.
+
 ## Descargar
 
 En [Releases](https://github.com/Chusogar/HieroOCR/releases) hay binarios listos:
@@ -397,7 +470,8 @@ En [Releases](https://github.com/Chusogar/HieroOCR/releases) hay binarios listos
 - **Windows 10/11 (64 bits)**: `HieroOCR-windows-x64.zip`. Se descomprime y se abre
   `hieroocr.exe` con doble clic (interfaz; se le arrastra una imagen o un PDF) o desde
   la consola con las opciones de [Uso](#uso). Lleva SDL2, PDFium (para los PDF; no hace
-  falta poppler), los datos, el diccionario y el corpus de OpenGlyph y la fuente.
+  falta poppler), los datos, el diccionario y el corpus de OpenGlyph y la fuente, y
+  `hierorecon.exe` ([reconstrucción de piezas](#reconstrucción-de-piezas-a-partir-de-fragmentos-hierorecon)).
 - **Android 7.0+**: `HieroOCR-android.apk` (ver [Android](#android)); también en
   Google Play, en la prueba interna.
 - **macOS 11+**: `HieroOCR-macos.dmg` o `HieroOCR-macos.zip` (universal, sin notarizar).
