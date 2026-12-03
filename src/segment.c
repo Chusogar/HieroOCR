@@ -619,6 +619,124 @@ int glyph_merge_next(Page *p, int gi)
 }
 
 /*
+ * Signo marcado a mano: toda la tinta del rectángulo r (en coordenadas de la
+ * página) pasa a ser un solo signo. Los signos que ya tenían su centro dentro
+ * se unen en él, y los trozos de tinta que la segmentación había descartado
+ * (más de la mitad de sus píxeles dentro) se le añaden. Devuelve el índice del
+ * signo, o -1 si no hay tinta o la página no está reconocida.
+ */
+int page_mark_glyph(Page *p, Rect r)
+{
+    if (!p->processed || !p->label || p->nlines <= 0)
+        return -1;
+    int W = p->bin.w, H = p->bin.h;
+    if (r.x0 < 0) r.x0 = 0;
+    if (r.y0 < 0) r.y0 = 0;
+    if (r.x1 >= W) r.x1 = W - 1;
+    if (r.y1 >= H) r.y1 = H - 1;
+    if (r.x1 < r.x0 || r.y1 < r.y0)
+        return -1;
+    int nc = p->ncomp;
+    int *tot = calloc((size_t)(nc ? nc : 1), sizeof(int)), *in = calloc((size_t)(nc ? nc : 1), sizeof(int));
+    int *bb = malloc(sizeof(int) * 4 * (size_t)(nc ? nc : 1));
+    for (int c = 0; c < nc; c++) {
+        bb[4 * c] = bb[4 * c + 1] = 1 << 30;
+        bb[4 * c + 2] = bb[4 * c + 3] = -1;
+    }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            int c = p->label[(size_t)y * W + x];
+            if (c < 0 || c >= nc)
+                continue;
+            tot[c]++;
+            if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1)
+                in[c]++;
+            int *b = &bb[4 * c];
+            if (x < b[0]) b[0] = x;
+            if (y < b[1]) b[1] = y;
+            if (x > b[2]) b[2] = x;
+            if (y > b[3]) b[3] = y;
+        }
+    /* signos que ya estaban dentro */
+    int target = -1;
+    Rect box = {1 << 30, 1 << 30, -1, -1};
+    for (int i = 0; i < p->ng; i++) {
+        Glyph *q = &p->g[i];
+        int cx = (q->r.x0 + q->r.x1) / 2, cy = (q->r.y0 + q->r.y1) / 2;
+        if (!q->alive || cx < r.x0 || cx > r.x1 || cy < r.y0 || cy > r.y1)
+            continue;
+        if (target < 0)
+            target = i;
+        else
+            q->alive = 0;
+        box.x0 = imin(box.x0, q->r.x0);
+        box.y0 = imin(box.y0, q->r.y0);
+        box.x1 = imax(box.x1, q->r.x1);
+        box.y1 = imax(box.y1, q->r.y1);
+    }
+    if (target < 0) {   /* un signo nuevo */
+        if (p->ng >= p->capg) {
+            int cap = p->capg ? 2 * p->capg : 64;
+            Glyph *ng = realloc(p->g, sizeof(Glyph) * (size_t)cap);
+            if (!ng) {
+                free(tot); free(in); free(bb);
+                return -1;
+            }
+            p->g = ng;
+            p->capg = cap;
+        }
+        target = p->ng++;
+        memset(&p->g[target], 0, sizeof(Glyph));
+        p->g[target].alive = 1;
+        p->g[target].score = 1.0f;
+        p->g[target].line = -1;
+    }
+    int any = box.x1 >= 0;
+    for (int c = 0; c < nc; c++) {
+        int was = p->comp_glyph[c];
+        int mine = was >= 0 && was < p->ng && (was == target || (!p->g[was].alive && in[c] > 0 &&
+                   2 * in[c] >= tot[c]));
+        if (!mine && !(in[c] > 0 && 2 * in[c] >= tot[c]))
+            continue;
+        if (was >= 0 && was != target && p->g[was].alive)
+            continue;   /* tinta de otro signo que sigue vivo */
+        p->comp_glyph[c] = target;
+        box.x0 = imin(box.x0, bb[4 * c]);
+        box.y0 = imin(box.y0, bb[4 * c + 1]);
+        box.x1 = imax(box.x1, bb[4 * c + 2]);
+        box.y1 = imax(box.y1, bb[4 * c + 3]);
+        any = 1;
+    }
+    free(tot);
+    free(in);
+    free(bb);
+    Glyph *g = &p->g[target];
+    if (!any) {
+        if (target == p->ng - 1 && g->line < 0)
+            p->ng--;
+        return -1;
+    }
+    g->r = box;
+    g->manual = 0;
+    if (g->line < 0) {   /* el renglón o la columna que lo contiene, o el más cercano */
+        int cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2, best = 0;
+        long bd = -1;
+        for (int l = 0; l < p->nlines; l++) {
+            Rect lr = p->lines[l].r;
+            long dx = cx < lr.x0 ? lr.x0 - cx : cx > lr.x1 ? cx - lr.x1 : 0;
+            long dy = cy < lr.y0 ? lr.y0 - cy : cy > lr.y1 ? cy - lr.y1 : 0;
+            long d = dx * dx + dy * dy;
+            if (bd < 0 || d < bd) {
+                bd = d;
+                best = l;
+            }
+        }
+        g->line = best;
+    }
+    return target;
+}
+
+/*
  * Una vez decidido el sentido de cada renglón o columna: las columnas
  * contiguas que se leen de derecha a izquierda se recorren de derecha a
  * izquierda, y los signos quedan ordenados en el sentido de lectura.

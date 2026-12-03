@@ -185,6 +185,7 @@ int  page_segment(Page *p, const Options *o);
 void page_free(Page *p);
 int  glyph_mask(const Page *p, int gi, uint8_t **mask, int *w, int *h);
 int  glyph_merge_next(Page *p, int gi);
+int  page_mark_glyph(Page *p, Rect r);
 float glyph_relh(const Page *p, int gi);
 int  glyph_mask_mirror(const Page *p, int gi, int flip, uint8_t **mask, int *w, int *h);
 void page_reorder_lines(Page *p);

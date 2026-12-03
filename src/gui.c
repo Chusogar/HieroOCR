@@ -39,7 +39,7 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -109,6 +109,7 @@ typedef struct {
     float         rd_scroll, cl_scroll;
     int           gram;                   /* marcar inicios de frase (barra roja) y verbos (círculo rojo) */
     int           lasso, ldrag, nlp, caplp;   /* «Rodear»: trazo a mano alzada alrededor de signos */
+    int           marking, sdrag;             /* «Marcar signo»: rectángulo de un signo completo */
     SDL_FPoint   *lp;
     int           hits_inside;            /* los resultados son palabras dentro de lo rodeado */
     int           pick_sec;               /* sección elegida (0: todas) */
@@ -481,6 +482,7 @@ static int toolbar(Gui *g, int ww, int draw)
         else if (cp && cp->roi.x1 >= 0)
             b[n++] = (BtnSpec){"Quitar zona", A_ZONE_DEL, B_NORMAL};
         b[n++] = (BtnSpec){g->lasso ? "Rodear: sí" : "Rodear", A_LASSO, g->lasso ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){g->marking ? "Marca el signo…" : "Marcar signo", A_MARK, g->marking ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){g->learn ? "Aprender: sí" : "Aprender: no", A_LEARN, g->learn ? B_ON : B_NORMAL};
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
         b[n++] = (BtnSpec){g->mobile ? "Compartir proyecto" : "Guardar proyecto", A_SAVE_PROJ, B_NORMAL};
@@ -1013,6 +1015,7 @@ static void reprocess(Gui *g)
     sel_single(g, -1);
     g->multi = 0;
     g->rdrag = 0;
+    g->marking = g->sdrag = 0;
     g->editing = 0;
     g->nchip = g->nwseg = 0;
     page_free(p);
@@ -1327,6 +1330,36 @@ static int lasso_inside(const Gui *g, float x, float y)
 
 /* Termina el lazo: se seleccionan los signos que quedan dentro (el centro, o la
  * mayor parte de la caja) y se buscan en el diccionario, en orden de lectura. */
+static void start_edit(Gui *g);
+
+/* «Marcar signo»: el rectángulo (en pantalla) pasa a ser un solo signo y se pide su código. */
+static void mark_sign(Gui *g, int sx0, int sy0, int sx1, int sy1)
+{
+    Page *p = cur_page(g);
+    g->marking = 0;
+    if (!p)
+        return;
+    if (!p->processed) {
+        snprintf(g->status, sizeof g->status, "Primero reconoce la página o una zona con «Zona»; "
+                 "después marca el signo.");
+        return;
+    }
+    Rect r = {(int)floorf((fminf(sx0, sx1) - g->offx) / g->scale), (int)floorf((fminf(sy0, sy1) - g->offy) / g->scale),
+              (int)ceilf((fmaxf(sx0, sx1) - g->offx) / g->scale), (int)ceilf((fmaxf(sy0, sy1) - g->offy) / g->scale)};
+    g->nmsel = 0;
+    g->sel = -1;
+    int gi = page_mark_glyph(p, r);
+    if (gi < 0) {
+        snprintf(g->status, sizeof g->status, "No hay tinta dentro del rectángulo.");
+        return;
+    }
+    classify_glyph(p, gi, g->ts);   /* candidatos para elegir; el código lo escribes tú */
+    sel_single(g, gi);
+    start_edit(g);
+    snprintf(g->status, sizeof g->status, "Signo marcado (candidato: %s). Escribe su código o elige en la "
+             "«Lista de Gardiner», y Aceptar.", p->g[gi].code[0] ? p->g[gi].code : "?");
+}
+
 static void finish_lasso(Gui *g)
 {
     g->ldrag = 0;
@@ -1865,12 +1898,26 @@ static void do_action(Gui *g, int a)
         corpus_list_open(g);
         break;
     case A_RWORDS: g->rwords = !g->rwords; break;
+    case A_MARK:
+        g->marking = !g->marking;
+        g->sdrag = 0;
+        if (g->marking) {
+            g->zoning = 0;
+            g->multi = 0;
+            g->lasso = 0;
+        }
+        snprintf(g->status, sizeof g->status, "%s", !g->marking ? "Marcar signo desactivado."
+                 : p && !p->processed ? "Primero reconoce la página o una zona con «Zona»; después marca el signo."
+                 : "Marcar signo: arrastra un rectángulo alrededor del signo completo; toda la tinta de "
+                   "dentro será un solo signo y después escribes su código.");
+        break;
     case A_LASSO:
         g->lasso = !g->lasso;
         g->ldrag = g->nlp = 0;
         if (g->lasso) {
             g->zoning = 0;
             g->multi = 0;
+            g->marking = 0;
         }
         snprintf(g->status, sizeof g->status, "%s", g->lasso
                  ? "Rodear: dibuja con el dedo, el ratón o el lápiz un círculo alrededor de los signos que "
@@ -2297,6 +2344,7 @@ static void handle_key(Gui *g, SDL_Keysym ks)
     case SDLK_d: if (dict_loaded()) do_action(g, A_DICT); break;
     case SDLK_e: do_action(g, A_EXTEND); break;
     case SDLK_v: do_action(g, A_MULTI); break;
+    case SDLK_k: do_action(g, A_MARK); break;
     case SDLK_w: if (dict_loaded()) do_action(g, A_WORDS); break;
     case SDLK_b: if (dict_loaded()) do_action(g, A_SEARCH_SEL); break;
     case SDLK_r: do_action(g, A_RECLASS); break;
@@ -2506,6 +2554,9 @@ static void handle_event(Gui *g, SDL_Event *e)
                     do_action(g, g->press_action);
             } else if (g->ldrag) {   /* Rodear: el lazo se ha cerrado */
                 finish_lasso(g);
+            } else if (g->sdrag) {   /* Marcar signo */
+                g->sdrag = 0;
+                mark_sign(g, g->rx0, g->ry0, g->rx1, g->ry1);
             } else if (g->rdrag) {   /* Varios: rectángulo de selección */
                 g->rdrag = 0;
                 Page *pp = cur_page(g);
@@ -2578,6 +2629,14 @@ static void handle_event(Gui *g, SDL_Event *e)
                     lasso_add(g, (float)g->press_x, (float)g->press_y);
                 }
                 lasso_add(g, (float)e->motion.x, (float)e->motion.y);
+            } else if (g->moved && g->marking && !g->zoning) {
+                if (!g->sdrag) {
+                    g->sdrag = 1;
+                    g->rx0 = g->press_x;
+                    g->ry0 = g->press_y;
+                }
+                g->rx1 = e->motion.x;
+                g->ry1 = e->motion.y;
             } else if (g->moved && g->multi && !g->zoning) {
                 if (!g->rdrag) {
                     g->rdrag = 1;
@@ -2865,6 +2924,14 @@ static void draw_page(Gui *g, int ww, int y0, int y1)
             SDL_RenderDrawLineF(g->ren, a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0,
                                 a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
         }
+    }
+    if (g->sdrag) {   /* Marcar signo: azul */
+        SDL_Rect z = {g->rx0 < g->rx1 ? g->rx0 : g->rx1, g->ry0 < g->ry1 ? g->ry0 : g->ry1,
+                      abs(g->rx1 - g->rx0), abs(g->ry1 - g->ry0)};
+        SDL_SetRenderDrawColor(g->ren, 30, 90, 230, 40);
+        SDL_RenderFillRect(g->ren, &z);
+        SDL_SetRenderDrawColor(g->ren, 30, 90, 230, 255);
+        SDL_RenderDrawRect(g->ren, &z);
     }
     if (g->rdrag) {
         SDL_Rect z = {g->rx0 < g->rx1 ? g->rx0 : g->rx1, g->ry0 < g->ry1 ? g->ry0 : g->ry1,
@@ -3712,6 +3779,22 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 g->scale = (float)atof(z);
                 g->offx = U(20) - s0->r.x0 * g->scale;
                 g->offy = g->top_h + U(40) - s0->r.y0 * g->scale;
+            }
+        }
+        if (o->screenshot && cur_page(g) && cur_page(g)->processed) {   /* prueba de «Marcar signo» */
+            static int marcar_hecho;
+            const char *mz = getenv("HIEROOCR_PRUEBA_MARCAR");   /* «x0,y0,x1,y1» en la página */
+            int a0, b0, a1, b1;
+            if (mz && !marcar_hecho && sscanf(mz, "%d,%d,%d,%d", &a0, &b0, &a1, &b1) == 4) {
+                marcar_hecho = 1;
+                do_action(g, A_MARK);
+                mark_sign(g, (int)(g->offx + a0 * g->scale), (int)(g->offy + b0 * g->scale),
+                          (int)(g->offx + a1 * g->scale), (int)(g->offy + b1 * g->scale));
+                const char *mc = getenv("HIEROOCR_PRUEBA_MARCAR_CODIGO");
+                if (mc && g->editing) {
+                    snprintf(g->buf, sizeof g->buf, "%s", mc);
+                    finish_edit(g, 1);
+                }
             }
         }
         if (o->screenshot && cur_page(g) && cur_page(g)->processed) {   /* prueba de «Rodear» */
