@@ -113,11 +113,41 @@ void app_find_data(Options *o)
 }
 
 /* Modelo entrenado (o, si no hay, la fuente) + plantillas aprendidas. */
+/* Modelo propio en escritorio (.hmod soltado en la ventana): se guarda en la
+ * carpeta de datos del usuario y tiene prioridad sobre los de datos/. NULL en
+ * Android e iOS, donde el modelo importado va a datos/modelo_fotos.hmod. */
+const char *app_user_model(void)
+{
+    static char *path;
+    static int tried;
+#if defined(__ANDROID__) || HIERO_IOS
+    return NULL;
+#endif
+    if (!tried) {
+        tried = 1;
+        char *pref = SDL_GetPrefPath("HieroOCR", "HieroOCR");
+        if (pref) {
+            size_t n = strlen(pref) + 32;
+            path = malloc(n);
+            if (path)
+                snprintf(path, n, "%smodelo_usuario.hmod", pref);
+            SDL_free(pref);
+        }
+    }
+    return path;
+}
+
+int app_has_user_model(void)
+{
+    const char *u = app_user_model();
+    return u && access(u, R_OK) == 0;
+}
+
 int app_load_templates(Options *o, TemplateSet *ts, int model_from_search)
 {
     ts_init(ts);
     if (!o->model || model_from_search)
-        o->model = first_existing(model_paths);
+        o->model = o->gui && app_has_user_model() ? app_user_model() : first_existing(model_paths);
     int have_model = 0;
     if (!o->no_font && o->model)
         have_model = ts_load_model(ts, o->model) > 0;

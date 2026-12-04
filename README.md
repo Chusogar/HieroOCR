@@ -348,6 +348,13 @@ con el signo en negro sobre blanco, y `./hieroocr --entrenar -I carpeta`.
 
 - **Del modelo entrenado**: `datos/modelo_fotos.hmod` si existe, si no `datos/modelo.hmod`
   (fuente Noto en 11 variantes + signos impresos de Budge); véase arriba.
+- **Un modelo propio** (escritorio): arrastra su archivo `.hmod` a la ventana (en macOS
+  también con **Abrir**). Se comprueba, se copia a la carpeta de datos del usuario
+  (`~/.local/share/HieroOCR/HieroOCR/` en Linux, `%APPDATA%\HieroOCR\HieroOCR\` en
+  Windows, `~/Library/Application Support/HieroOCR/HieroOCR/` en macOS) y la interfaz lo
+  usa desde ese momento y en los siguientes arranques. **Volver al modelo original**, en
+  la pantalla de inicio, lo quita. En Android e iOS el `.hmod` se elige con **Abrir**.
+  Con `-m` se usa el modelo indicado, como siempre.
 - **De la fuente**, si no hay modelo: al arrancar se dibujan los 1071 signos de *Noto Sans Egyptian
   Hieroglyphs*. El código Gardiner de cada uno sale de su nombre en `UnicodeData.txt`
   (`EGYPTIAN HIEROGLYPH AA013` → `Aa13`). Unos 220 signos frecuentes tienen
