@@ -246,7 +246,35 @@ typedef struct {
     TemplateSet *ts;          /* si no es NULL, se añaden aquí en vez de escribirse */
 } PhotoSink;
 
+static void photo_record_one(const char *code, int index, const uint8_t *mask, int w, int h, float relh, void *ud);
+
 static void photo_record(const char *code, int index, const uint8_t *mask, int w, int h, float relh, void *ud)
+{
+    PhotoSink *pk = ud;
+    if (pk->holdout && index % 5 == 4)
+        return;
+    pk->photos++;   /* fotos (cada una da 3 plantillas) */
+    photo_record_one(code, index, mask, w, h, relh, ud);
+    if (pk->variant == VARIANT_PHOTO) {   /* fotos: también giradas ±2° (+1 punto de acierto) */
+        float deg = 2.0f;
+        for (int s = -1; s <= 1; s += 2) {
+            double a = s * deg * M_PI / 180, c = cos(a), sn = sin(a);
+            int W2 = (int)(fabs(w * c) + fabs(h * sn)) + 2, H2 = (int)(fabs(w * sn) + fabs(h * c)) + 2;
+            uint8_t *r = calloc((size_t)W2 * H2, 1);
+            for (int y = 0; y < H2; y++)
+                for (int x = 0; x < W2; x++) {
+                    double dx = x - W2 / 2.0, dy = y - H2 / 2.0;
+                    int sx = (int)floor(c * dx + sn * dy + w / 2.0), sy = (int)floor(-sn * dx + c * dy + h / 2.0);
+                    if (sx >= 0 && sy >= 0 && sx < w && sy < h)
+                        r[(size_t)y * W2 + x] = mask[(size_t)sy * w + sx];
+                }
+            photo_record_one(code, index, r, W2, H2, relh, ud);
+            free(r);
+        }
+    }
+}
+
+static void photo_record_one(const char *code, int index, const uint8_t *mask, int w, int h, float relh, void *ud)
 {
     PhotoSink *ps = ud;
     if (ps->holdout && index % 5 == 4)
@@ -275,7 +303,6 @@ static void photo_record(const char *code, int index, const uint8_t *mask, int w
         fwrite(&r, sizeof r, 1, ps->f);
         ps->n++;
     }
-    ps->photos++;
 }
 
 int train_model(const Options *o)
@@ -556,7 +583,9 @@ static void photo_test(const char *code, int index, const uint8_t *mask, int w, 
     Glyph a, b;
     memset(&a, 0, sizeof a);
     memset(&b, 0, sizeof b);
+    classify_set_knn(0);   /* la fuente sola, como siempre */
     classify_mask(mask, w, h, -1.0f, pe->font, &a);
+    classify_set_knn(1);   /* con fotos: como en una inscripción */
     classify_mask(mask, w, h, -1.0f, pe->both, &b);
     int ra = rank_of(&a, pe->font, code), rb = rank_of(&b, pe->both, code);
     pe->total++;

@@ -600,6 +600,23 @@ uint32_t ts_codepoint(const TemplateSet *ts, const char *code)
     return 0;
 }
 
+static int g_knn, g_photos;   /* modo inscripción (véase classify_set_knn) */
+
+/* ¿Tiene el modelo plantillas de fotos de estelas? (se recuerda por modelo) */
+static int has_photos(const TemplateSet *ts)
+{
+    static const TemplateSet *last;
+    static int lastn = -1, res;
+    if (ts != last || ts->n != lastn) {
+        res = 0;
+        for (int i = 0; i < ts->n && !res; i++)
+            res = ts->t[i].variant == 20;
+        last = ts;
+        lastn = ts->n;
+    }
+    return res;
+}
+
 static void insert_candidate(Glyph *g, const TemplateSet *ts, int ti, float sc)
 {
     const char *code = ts->t[ti].code;
@@ -685,6 +702,8 @@ void classify_mask(const uint8_t *mask, int w, int h, float relh, const Template
             const Template *t = &ts->t[i];
             if (t->nink == 0 || q.nink == 0)
                 continue;
+            if (t->variant == 20 && !g_photos)
+                continue;   /* las fotos de estelas, sólo para inscripciones */
             float la = logf(q.aspect / t->aspect);
             if (pass == 0 && fabsf(la) > 1.0f)
                 continue;
@@ -697,9 +716,42 @@ void classify_mask(const uint8_t *mask, int w, int h, float relh, const Template
             qsort(cs, (size_t)m, sizeof(Coarse), cmp_coarse);
             m = KEEP;
         }
-        for (int k = 0; k < m; k++) {
-            const Template *t = &ts->t[cs[k].i];
-            insert_candidate(g, ts, cs[k].i, score_pair(&q, t, logf(q.aspect / t->aspect)));
+        const float knn_delta = 0.05f;
+        if (!g_knn) {
+            for (int k = 0; k < m; k++) {
+                const Template *t = &ts->t[cs[k].i];
+                insert_candidate(g, ts, cs[k].i, score_pair(&q, t, logf(q.aspect / t->aspect)));
+            }
+        } else {
+            /* cada código puntúa con la media de sus dos mejores plantillas (si sólo
+             * hay una, la segunda vale la primera + knn_delta): menos ruido con fotos */
+            typedef struct { int i; float s; } KS;
+            KS *ks = malloc(sizeof(KS) * (size_t)(m ? m : 1));
+            for (int k = 0; k < m; k++) {
+                const Template *t = &ts->t[cs[k].i];
+                ks[k] = (KS){cs[k].i, score_pair(&q, t, logf(q.aspect / t->aspect))};
+            }
+            for (int a2 = 0; a2 < m; a2++) {   /* mejor y segunda de cada código */
+                const char *code = ts->t[ks[a2].i].code;
+                int first = 1, bi = a2;
+                float s1 = ks[a2].s, s2 = 1e9f;
+                for (int b2 = 0; b2 < m; b2++) {
+                    if (b2 == a2 || strcmp(ts->t[ks[b2].i].code, code))
+                        continue;
+                    if (ks[b2].s < s1 || (ks[b2].s == s1 && b2 < a2)) {
+                        first = 0;
+                        break;
+                    }
+                    if (ks[b2].s < s2)
+                        s2 = ks[b2].s;
+                }
+                if (!first)
+                    continue;   /* se cuenta desde la mejor plantilla del código */
+                if (s2 > 1e8f)
+                    s2 = s1 + knn_delta;
+                insert_candidate(g, ts, ks[bi].i, (s1 + s2) / 2);
+            }
+            free(ks);
         }
     }
     free(cs);
@@ -713,8 +765,14 @@ void classify_mask(const uint8_t *mask, int w, int h, float relh, const Template
     }
 }
 
+/* Modo inscripción (piedra, relieve, fotos): se usan las plantillas sacadas de
+ * fotos de estelas (en una página impresa sólo estorban) y cada código puntúa con
+ * sus dos mejores plantillas (en las fotos reservadas, +4 puntos de acierto). */
+void classify_set_knn(int on) { g_knn = g_photos = on; }
+
 void classify_glyph(Page *p, int gi, const TemplateSet *ts)
 {
+    g_knn = g_photos = p->insc && has_photos(ts);
     uint8_t *mask;
     int w, h;
     if (glyph_mask(p, gi, &mask, &w, &h))
@@ -735,6 +793,7 @@ static float g_dir_maxscore = 0.14f, g_dir_margin = 0.02f;
 
 void classify_page(Page *p, const TemplateSet *ts, int dir)
 {
+    g_knn = g_photos = p->insc && has_photos(ts);
     const char *e1 = getenv("HIEROOCR_SENTIDO_MAX"), *e2 = getenv("HIEROOCR_SENTIDO_MARGEN");
     if (e1) g_dir_maxscore = (float)atof(e1);
     if (e2) g_dir_margin = (float)atof(e2);
@@ -747,6 +806,9 @@ void classify_page(Page *p, const TemplateSet *ts, int dir)
         page_reorder_lines(p);
         return;
     }
+    /* el sentido lo votan la fuente y las ediciones impresas: las fotos de estelas
+     * están en los dos sentidos y no dicen hacia dónde mira un signo */
+    g_photos = 0;
     Glyph *mir = malloc(sizeof(Glyph) * (size_t)(p->ng ? p->ng : 1));
     int *vp = calloc((size_t)p->nlines, sizeof(int)), *vm = calloc((size_t)p->nlines, sizeof(int));
     int *nl = calloc((size_t)p->nlines, sizeof(int));
@@ -800,6 +862,11 @@ void classify_page(Page *p, const TemplateSet *ts, int dir)
     for (int i = 0; i < p->ng; i++)
         if (p->g[i].alive && p->lines[p->g[i].line].rtl)
             p->g[i] = mir[i];
+    if (p->insc && has_photos(ts))   /* ya con el sentido decidido, con las fotos */
+        for (int i = 0; i < p->ng; i++)
+            if (p->g[i].alive)
+                classify_glyph(p, i, ts);
+    g_photos = p->insc && has_photos(ts);
     free(mir);
     free(vp);
     free(vm);

@@ -243,27 +243,41 @@ make entrenar-fotos      # descarga el conjunto en terceros/ y crea datos/modelo
 ```
 
 Como son fotos con luz y sombras y no tinta sobre papel, de cada una se extrae el
-**contorno** del signo: suavizado, bordes de Sobel con umbral adaptativo y limpieza de
-manchas. Esos contornos se añaden al modelo junto a las variantes de la fuente, en
-total unas 20 400 plantillas. Tarda alrededor de un minuto.
+**contorno** del signo: suavizado, bordes de Sobel con umbral adaptativo (el 26 % de
+píxeles con más gradiente) y limpieza de manchas. Cada contorno entra en el modelo tal
+cual y girado ±2°, junto a las variantes de la fuente y los signos de Budge: unas
+43 000 plantillas. Tarda alrededor de un minuto.
+
+Las plantillas de fotos sólo se usan en **inscripciones** (piedra, relieve, papiro,
+fotos de paredes: cuando la imagen no se trata como página de libro), y ahí cada signo
+puntúa con la media de sus **dos mejores plantillas**, lo que resiste mejor el ruido de
+las fotos. El **sentido de lectura** lo siguen votando sólo la fuente y las ediciones
+impresas, porque en las fotos hay signos mirando a los dos lados; ya decidido, los
+signos se reconocen con las fotos.
 
 Evaluación con **1 de cada 5 fotos reservadas** (no usadas al entrenar):
 `./hieroocr --evaluar -D …/dataset`
 
 | | acierto 1º | entre los 5 primeros |
 |---|---|---|
-| sólo la fuente | 6,7 % | 18,8 % |
-| fuente + 7 887 fotos de entrenamiento | **51,9 %** | **79,2 %** |
+| sólo la fuente | 6,4 % | 15,6 % |
+| fuente + 7 887 fotos (versión anterior) | 51,9 % | 79,2 % |
+| fuente + 7 887 fotos (umbral de bordes, giros ±2°, dos mejores plantillas) | **60,6 %** | **83,8 %** |
 
-Es útil también con texto impreso de **signos huecos**: en el primer renglón de la
-página 67 de Moldenke, los signos correctos y en orden pasan del 34 % (modelo de la
-fuente) al **48 %** (con fotos). A cambio, con signos dibujados como la fuente
-Unicode el acierto sintético baja del 82,4 % al 72,7 %. Por eso hay dos modelos:
+De los 8,7 puntos ganados, unos 3 vienen del umbral de bordes, 4 de puntuar con las dos
+mejores plantillas y 2 de las variantes giradas.
 
-- `datos/modelo_fotos.hmod` (fuente y fotos): se carga **por defecto si existe**. Es
-  el mejor para inscripciones y ediciones con signos huecos.
-- `datos/modelo.hmod` (solo fuente): se elige con `-m datos/modelo.hmod`. Es el mejor
-  para tipos parecidos a las fuentes Unicode.
+Como las fotos sólo intervienen en las inscripciones, en una página impresa los dos
+modelos dan lo mismo (81,5 % en las muestras sintéticas de la fuente):
+
+- `datos/modelo_fotos.hmod` (fuente, Budge y fotos): se carga **por defecto si
+  existe**. Es el mejor para estelas, relieves y paredes.
+- `datos/modelo.hmod` (fuente y Budge): el que se distribuye.
+
+En una estela entera el resultado depende además de la segmentación: en relieve, un
+signo sale a menudo partido en trozos (sombras y brillos del tallado), y esos trozos no
+se reconocen bien aunque el signo entero sí se reconocería. **Marcar signo** sirve
+para juntarlos.
 
 El repositorio de los datos no declara una licencia, así que ni las fotos ni el modelo
 derivado de ellas se distribuyen aquí: se descargan y se entrenan en local. Si los usas
