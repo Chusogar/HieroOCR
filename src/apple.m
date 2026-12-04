@@ -202,7 +202,8 @@ void platform_pick_file(void)
         panel.canChooseFiles = YES;
         panel.canChooseDirectories = NO;
         panel.allowsMultipleSelection = NO;
-        panel.message = @"Elige una imagen o un PDF con jeroglíficos, un texto en MdC o un proyecto (.hieroocr)";
+        panel.message = @"Elige una imagen o un PDF con jeroglíficos, un texto en MdC, un proyecto (.hieroocr) "
+                        @"o un modelo (.hmod)";
         if (@available(macOS 11.0, *)) {
             UTType *mdc = [UTType typeWithFilenameExtension:@"mdc"], *gly = [UTType typeWithFilenameExtension:@"gly"];
             NSMutableArray *types = [NSMutableArray arrayWithObjects:UTTypeImage, UTTypePDF, UTTypePlainText, nil];
@@ -210,6 +211,8 @@ void platform_pick_file(void)
             if (gly) [types addObject:gly];
             UTType *prj = [UTType typeWithFilenameExtension:@"hieroocr"];
             if (prj) [types addObject:prj];
+            UTType *mod = [UTType typeWithFilenameExtension:@"hmod"];
+            if (mod) [types addObject:mod];
             panel.allowedContentTypes = types;
         }
         NSWindow *key = [NSApp keyWindow];

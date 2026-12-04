@@ -300,6 +300,8 @@ void     request_free(Request *r);
 /* app.c: partes comunes a escritorio y Android */
 void app_find_data(Options *o);
 int  app_load_templates(Options *o, TemplateSet *ts, int model_from_search);
+const char *app_user_model(void);       /* modelo propio del escritorio (o NULL) */
+int  app_has_user_model(void);
 int  process_page(Page *p, const Options *o, const TemplateSet *ts);
 int  doc_from_files(Doc *d, char **files, int n, int photo, int numbered);
 int  doc_open(Doc *d, const char *input, const Options *o);

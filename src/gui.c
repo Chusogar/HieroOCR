@@ -17,6 +17,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define NCACHE  4096
 #define MAXBTN  1600
@@ -39,7 +40,7 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -1837,6 +1838,79 @@ static void reload_model(Gui *g)
              g->o->model ? g->o->model : "(fuente)", g->ts->n);
 }
 
+#if !defined(__ANDROID__) && !HIERO_IOS
+static int is_model_file(const char *path)
+{
+    size_t n = strlen(path);
+    return n > 5 && strcasecmp(path + n - 5, ".hmod") == 0;
+}
+
+/* Escritorio: un modelo .hmod soltado en la ventana (o elegido con «Abrir» en
+ * macOS) se comprueba, se copia a la carpeta de datos del usuario y se usa
+ * desde ya y en los próximos arranques. */
+static void load_user_model(Gui *g, const char *path)
+{
+    const char *dst = app_user_model();
+    TemplateSet t;
+    ts_init(&t);
+    int ok = ts_load_model(&t, path) > 0;
+    ts_free(&t);
+    if (!ok) {
+        snprintf(g->status, sizeof g->status, "%s no es un modelo de HieroOCR válido.", path);
+        return;
+    }
+    if (!dst) {
+        snprintf(g->status, sizeof g->status, "No hay carpeta de datos del usuario donde guardar el modelo.");
+        return;
+    }
+    render(g, "Copiando el modelo...");
+    FILE *in = fopen(path, "rb"), *out = in ? fopen(dst, "wb") : NULL;
+    char buf[65536];
+    size_t n;
+    ok = in && out;
+    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0)
+        ok = fwrite(buf, 1, n, out) == n;
+    if (in)
+        fclose(in);
+    if (out && fclose(out) != 0)
+        ok = 0;
+    if (!ok) {
+        remove(dst);
+        snprintf(g->status, sizeof g->status, "No se ha podido copiar el modelo a %s.", dst);
+        return;
+    }
+    g->o->model = dst;
+    render(g, "Cargando el modelo...");
+    ts_free(g->ts);
+    app_load_templates(g->o, g->ts, 0);
+    for (int pi = 0; g->doc && pi < g->doc->np; pi++) {
+        Page *p = &g->doc->pages[pi];
+        for (int i = 0; p->processed && i < p->ng; i++) {
+            char keep[CODE_LEN];
+            memcpy(keep, p->g[i].code, CODE_LEN);
+            classify_glyph(p, i, g->ts);
+            if (p->g[i].manual)
+                memcpy(p->g[i].code, keep, CODE_LEN);
+        }
+    }
+    snprintf(g->status, sizeof g->status, "Modelo propio cargado (%d plantillas); se usará también al volver a abrir HieroOCR.",
+             g->ts->n);
+}
+#endif
+
+/* Quita el modelo propio del escritorio y vuelve al que trae la aplicación. */
+static void reset_user_model(Gui *g)
+{
+    const char *u = app_user_model();
+    if (!u || remove(u) != 0) {
+        snprintf(g->status, sizeof g->status, "No hay ningún modelo propio que quitar.");
+        return;
+    }
+    reload_model(g);
+    snprintf(g->status, sizeof g->status, "Modelo propio quitado: se usa de nuevo %s (%d plantillas).",
+             g->o->model ? g->o->model : "la fuente", g->ts->n);
+}
+
 static void start_edit(Gui *g)
 {
     if (g->sel < 0)
@@ -1876,6 +1950,7 @@ static void do_action(Gui *g, int a)
     Page *p = cur_page(g);
     switch (a) {
     case A_OPEN: platform_pick_file(); break;
+    case A_MODEL_RESET: reset_user_model(g); break;
     case A_CAMERA: platform_take_photo(); break;
     case A_CORPUS:
         if (g->picker) {
@@ -2495,7 +2570,9 @@ static void handle_event(Gui *g, SDL_Event *e)
         char msg[160];
         snprintf(msg, sizeof msg, "Abriendo %s...", e->drop.file);
         render(g, msg);
-        if (is_project_file(e->drop.file))
+        if (is_model_file(e->drop.file))
+            load_user_model(g, e->drop.file);
+        else if (is_project_file(e->drop.file))
             open_project(g, e->drop.file);
         else if (is_text_file(e->drop.file))
             reader_open_file(g, e->drop.file);
@@ -3002,8 +3079,10 @@ static void draw_empty(Gui *g, int ww, int y0, int y1)
     const char *t1 = "HieroOCR · jeroglíficos egipcios a MdC";
     const char *t2 = g->mobile
         ? "Abre una imagen o un PDF, o haz una foto de la página con la cámara."
-        : g->can_open ? "Abre una imagen o un PDF, o arrástralo a esta ventana."
-                      : "Arrastra a esta ventana una imagen o un PDF (o pásalo como argumento).";
+        : g->can_open ? "Abre una imagen o un PDF, o arrástralo a esta ventana. Para usar otro modelo, "
+                        "arrastra aquí su archivo .hmod."
+                      : "Arrastra a esta ventana una imagen o un PDF (o pásalo como argumento). Para usar "
+                        "otro modelo, arrastra aquí su archivo .hmod.";
     int h = line_h(g->ui) * 2 + U(16) + draw_wrapped(g, g->ui, 0, 0, t2, white, maxw, 4, 0);
     int y = y0 + (y1 - y0 - h) / 2 - (g->mobile ? U(40) : 0);
     int tw = text_w(g->ui, t1);
@@ -3027,6 +3106,18 @@ static void draw_empty(Gui *g, int ww, int y0, int y1)
         SDL_Rect r3 = {(ww - bw) / 2, y, bw, bh};
         draw_button(g, r3, "Textos de OpenGlyph y MdC", B_NORMAL);
         add_button(g, r3, A_CORPUS);
+        y += bh + U(14);
+    }
+    if (!g->mobile && app_has_user_model()) {   /* modelo propio: se puede volver al original */
+        int bw = ww - U(80) < U(360) ? ww - U(80) : U(360), bh = U(52);
+        const char *t3 = "Se está usando un modelo propio.";
+        int tw3 = text_w(g->ui, t3);
+        y += U(10);
+        draw_text(g, g->ui, (ww - (tw3 < maxw ? tw3 : maxw)) / 2, y, t3, white, maxw);
+        y += line_h(g->ui) + U(8);
+        SDL_Rect r4 = {(ww - bw) / 2, y, bw, bh};
+        draw_button(g, r4, "Volver al modelo original", B_NORMAL);
+        add_button(g, r4, A_MODEL_RESET);
     }
 }
 
@@ -3760,6 +3851,18 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         fprintf(stderr, "No se puede cargar la primera página.\n");
     if (o->open_text)   /* hieroocr -g texto.mdc */
         reader_open_file(g, o->open_text);
+#if !defined(__ANDROID__) && !HIERO_IOS
+    if (o->screenshot && getenv("HIEROOCR_PRUEBA_MODELO") && !strcmp(getenv("HIEROOCR_PRUEBA_MODELO"), "-"))
+        do_action(g, A_MODEL_RESET);   /* prueba: «Volver al modelo original» */
+    else if (o->screenshot && getenv("HIEROOCR_PRUEBA_MODELO")) {   /* prueba: soltar un .hmod en la ventana */
+        SDL_Event de;
+        SDL_zero(de);
+        de.type = SDL_DROPFILE;
+        de.drop.file = SDL_strdup(getenv("HIEROOCR_PRUEBA_MODELO"));
+        if (SDL_PushEvent(&de) != 1)
+            SDL_free(de.drop.file);
+    }
+#endif
 
     while (g->running) {
         SDL_Event e;
