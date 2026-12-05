@@ -656,7 +656,9 @@ orden de lectura, y se buscan en el diccionario y el corpus. No hace falta cerra
 trazo del todo. Si ninguna palabra tiene exactamente esos signos, se muestran las
 palabras que hay dentro de lo rodeado (tocar una se queda sólo con sus signos) o, si
 tampoco, se busca el tramo seguido más largo que sí aparece. Con dos dedos se sigue
-moviendo y ampliando la página.
+moviendo y ampliando la página. Si dentro del trazo no hay nada reconocido (la página
+aún no se ha reconocido, o el círculo cae fuera de la zona), primero se reconoce lo
+rodeado, como con **Zona**, y después se buscan sus signos; se puede deshacer.
 
 | | |
 |---|---|

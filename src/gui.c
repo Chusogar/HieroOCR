@@ -1606,16 +1606,36 @@ static void lasso_add(Gui *g, float x, float y)
     g->lp[g->nlp++] = (SDL_FPoint){x, y};
 }
 
-/* ¿Está (x, y) dentro del lazo (cerrado entre el último punto y el primero)? */
-static int lasso_inside(const Gui *g, float x, float y)
+/* ¿Está (x, y) dentro del polígono (cerrado entre el último punto y el primero)? */
+static int poly_inside(const SDL_FPoint *lp, int n, float x, float y)
 {
     int in = 0;
-    for (int i = 0, j = g->nlp - 1; i < g->nlp; j = i++) {
-        SDL_FPoint a = g->lp[i], b = g->lp[j];
+    for (int i = 0, j = n - 1; i < n; j = i++) {
+        SDL_FPoint a = lp[i], b = lp[j];
         if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x)
             in = !in;
     }
     return in;
+}
+
+/* Los signos de la página dentro del lazo (en coordenadas de la imagen): el
+ * centro de la caja, o la mayor parte de ella. */
+static void lasso_select(Gui *g, Page *p, const SDL_FPoint *ip, int n)
+{
+    g->nmsel = 0;
+    g->sel = -1;
+    for (int i = 0; i < p->ng; i++) {
+        const Glyph *q = &p->g[i];
+        if (!q->alive)
+            continue;
+        float x0 = (float)q->r.x0, x1 = (float)q->r.x1 + 1, y0 = (float)q->r.y0, y1 = (float)q->r.y1 + 1;
+        int in = 0;
+        for (int a = 0; a < 3; a++)
+            for (int b = 0; b < 3; b++)
+                in += poly_inside(ip, n, x0 + (x1 - x0) * (0.2f + 0.3f * a), y0 + (y1 - y0) * (0.2f + 0.3f * b));
+        if (poly_inside(ip, n, (x0 + x1) / 2, (y0 + y1) / 2) || in >= 5)
+            sel_add(g, i);
+    }
 }
 
 /* Termina el lazo: se seleccionan los signos que quedan dentro (el centro, o la
@@ -1650,33 +1670,69 @@ static void mark_sign(Gui *g, int sx0, int sy0, int sx1, int sy1)
              "«Lista de Gardiner», y Aceptar.", p->g[gi].code[0] ? p->g[gi].code : "?");
 }
 
+static void reprocess(Gui *g);
+static void set_zone_from_screen(Gui *g);
+
 static void finish_lasso(Gui *g)
 {
     g->ldrag = 0;
     Page *p = cur_page(g);
     if (!p || g->nlp < 3) {
         g->nlp = 0;
+        if (p)
+            snprintf(g->status, sizeof g->status, "Trazo demasiado corto: rodea los signos con un círculo.");
         return;
     }
-    int keep_multi = g->multi;
-    g->nmsel = 0;
-    g->sel = -1;
-    for (int i = 0; i < p->ng; i++) {
-        const Glyph *q = &p->g[i];
-        if (!q->alive)
-            continue;
-        float x0 = g->offx + q->r.x0 * g->scale, x1 = g->offx + (q->r.x1 + 1) * g->scale;
-        float y0 = g->offy + q->r.y0 * g->scale, y1 = g->offy + (q->r.y1 + 1) * g->scale;
-        int in = 0;
-        for (int a = 0; a < 3; a++)
-            for (int b = 0; b < 3; b++)
-                in += lasso_inside(g, x0 + (x1 - x0) * (0.2f + 0.3f * a), y0 + (y1 - y0) * (0.2f + 0.3f * b));
-        if (lasso_inside(g, (x0 + x1) / 2, (y0 + y1) / 2) || in >= 5)
-            sel_add(g, i);
+    int keep_multi = g->multi, n = g->nlp;
+    /* el lazo en coordenadas de la imagen (la de la pantalla cambia si se reconoce) */
+    SDL_FPoint *ip = malloc(sizeof(SDL_FPoint) * (size_t)n);
+    if (!ip) {
+        g->nlp = 0;
+        return;
     }
-    g->multi = keep_multi;
+    float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
+    for (int i = 0; i < n; i++) {
+        ip[i] = (SDL_FPoint){(g->lp[i].x - g->offx) / g->scale, (g->lp[i].y - g->offy) / g->scale};
+        bx0 = fminf(bx0, g->lp[i].x); bx1 = fmaxf(bx1, g->lp[i].x);
+        by0 = fminf(by0, g->lp[i].y); by1 = fmaxf(by1, g->lp[i].y);
+    }
     g->nlp = 0;
-    if (g->nmsel == 0) {
+    if (p->processed)
+        lasso_select(g, p, ip, n);
+    else
+        g->nmsel = 0;
+    if (g->nmsel == 0 && bx1 - bx0 > U(20) && by1 - by0 > U(20)) {
+        /* nada reconocido dentro (la página está sin reconocer, o el lazo cae fuera
+         * de la zona): se reconoce lo rodeado, como con «Zona», y se busca */
+        float skew0 = p->processed ? p->skew : 0, cx0 = p->skew_cx, cy0 = p->skew_cy;
+        int m = U(6);
+        g->zx0 = (int)bx0 - m; g->zy0 = (int)by0 - m; g->zx1 = (int)bx1 + m; g->zy1 = (int)by1 + m;
+        set_zone_from_screen(g);
+        reprocess(g);
+        p = cur_page(g);
+        if (p && p->processed) {
+            /* de la imagen de antes (enderezada con skew0, o sin enderezar) a la de ahora */
+            double a0 = skew0 * M_PI / 180.0, a1 = -p->skew * M_PI / 180.0;
+            for (int i = 0; i < n; i++) {
+                double x = ip[i].x, y = ip[i].y;
+                if (skew0 != 0) {
+                    double dx = x - cx0, dy = y - cy0;
+                    x = dx * cos(a0) - dy * sin(a0) + cx0;
+                    y = dx * sin(a0) + dy * cos(a0) + cy0;
+                }
+                if (p->skew != 0) {
+                    double dx = x - p->skew_cx, dy = y - p->skew_cy;
+                    x = dx * cos(a1) - dy * sin(a1) + p->skew_cx;
+                    y = dx * sin(a1) + dy * cos(a1) + p->skew_cy;
+                }
+                ip[i] = (SDL_FPoint){(float)x, (float)y};
+            }
+            lasso_select(g, p, ip, n);
+        }
+    }
+    free(ip);
+    g->multi = keep_multi;
+    if (!p || g->nmsel == 0) {
         snprintf(g->status, sizeof g->status, "No hay ningún signo dentro del trazo: rodéalos del todo.");
         return;
     }
@@ -4482,6 +4538,52 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 guardado = 1;
                 if (project_save(g->doc, g->o, gp) != 0)
                     fprintf(stderr, "No se puede guardar %s\n", gp);
+            }
+        }
+        if (o->screenshot && has_doc(g) && getenv("HIEROOCR_PRUEBA_RODEAR_EVENTOS")) {
+            /* «Rodear» con eventos de verdad: pulsar el botón y dibujar un óvalo («cx,cy,rx,ry» en
+             * pantalla); con HIEROOCR_PRUEBA_TACTIL, también los del dedo, como en el móvil */
+            static int ev_hecho;
+            float cx, cy, rx, ry;
+            if (!ev_hecho && sscanf(getenv("HIEROOCR_PRUEBA_RODEAR_EVENTOS"), "%f,%f,%f,%f", &cx, &cy, &rx, &ry) == 4) {
+                ev_hecho = 1;
+                render(g, NULL);
+                int bx = -1, by = -1, ww, wh, touch = getenv("HIEROOCR_PRUEBA_TACTIL") != NULL;
+                SDL_GetRendererOutputSize(g->ren, &ww, &wh);
+                for (int i = 0; i < g->nbtn; i++)
+                    if (g->btn[i].action == A_LASSO) {
+                        bx = g->btn[i].r.x + g->btn[i].r.w / 2;
+                        by = g->btn[i].r.y + g->btn[i].r.h / 2;
+                    }
+                for (int k = -2; k <= 66; k++) {
+                    SDL_Event e, f;
+                    SDL_zero(e);
+                    SDL_zero(f);
+                    float a = k * 6.4f / 64;
+                    int x = k < 0 ? bx : (int)(cx + rx * cosf(a)), y = k < 0 ? by : (int)(cy + ry * sinf(a));
+                    int down = k == -2 || k == 0, up = k == -1 || k == 66;
+                    e.type = down ? SDL_MOUSEBUTTONDOWN : up ? SDL_MOUSEBUTTONUP : SDL_MOUSEMOTION;
+                    f.type = down ? SDL_FINGERDOWN : up ? SDL_FINGERUP : SDL_FINGERMOTION;
+                    if (down || up) {
+                        e.button.button = SDL_BUTTON_LEFT;
+                        e.button.x = x;
+                        e.button.y = y;
+                    } else {
+                        e.motion.x = x;
+                        e.motion.y = y;
+                        e.motion.state = SDL_BUTTON_LMASK;
+                    }
+                    f.tfinger.fingerId = 7;
+                    f.tfinger.x = (float)x / ww;
+                    f.tfinger.y = (float)y / wh;
+                    if (touch)
+                        handle_event_hist(g, &f);
+                    handle_event_hist(g, &e);
+                    if (k == -1)
+                        render(g, NULL);
+                }
+                fprintf(stderr, "rodear: %d signos seleccionados, diccionario %s | %s\n", g->nmsel,
+                        g->overlay ? "abierto" : "cerrado", g->status);
             }
         }
         render(g, NULL);
