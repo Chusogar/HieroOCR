@@ -146,7 +146,7 @@ static int read_line(FILE *f, char *b, int n)
 }
 
 /* Cada componente de tinta pasa al signo guardado que lo contiene. */
-static void map_components(Page *p)
+void page_map_components(Page *p)
 {
     if (!p->label || p->ncomp <= 0)
         return;
@@ -180,7 +180,7 @@ static void map_components(Page *p)
         if ((old && old[c] < 0) || bx[4 * c + 2] < 0)
             continue;   /* tinta que la segmentación ya había descartado */
         int cx = (bx[4 * c] + bx[4 * c + 2]) / 2, cy = (bx[4 * c + 1] + bx[4 * c + 3]) / 2;
-        long best = 0;
+        long long best = 0;
         for (int i = 0; i < p->ng; i++) {
             const Glyph *g = &p->g[i];
             if (!g->alive)
@@ -189,9 +189,9 @@ static void map_components(Page *p)
             int iy = (bx[4 * c + 3] < g->r.y1 ? bx[4 * c + 3] : g->r.y1) - (bx[4 * c + 1] > g->r.y0 ? bx[4 * c + 1] : g->r.y0) + 1;
             if (ix <= 0 || iy <= 0)
                 continue;
-            long a = (long)ix * iy;
+            long long a = (long long)ix * iy;
             if (cx >= g->r.x0 && cx <= g->r.x1 && cy >= g->r.y0 && cy <= g->r.y1)
-                a += 1L << 40;   /* el que contiene su centro, antes que nada */
+                a += 1LL << 40;   /* el que contiene su centro, antes que nada */
             if (a > best) {
                 best = a;
                 cg[c] = i;
@@ -360,7 +360,7 @@ int project_load(Doc *d, Options *o, const TemplateSet *ts, const char *path,
             if (p->ul[u].line < nl)
                 p->ul[k++] = p->ul[u];
         p->nul = k;
-        map_components(p);
+        page_map_components(p);
         /* candidatos con el modelo de ahora; el código, el guardado */
         for (int gi = 0; gi < ng; gi++) {
             if (!gs[gi].alive)

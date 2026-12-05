@@ -291,6 +291,10 @@ int  project_save(const Doc *d, const Options *o, const char *path);
 int  project_load(Doc *d, Options *o, const TemplateSet *ts, const char *path,
                   void (*progress)(void *ud, int i, int n), void *ud);
 void project_path(const Doc *d, const char *mdc_path, int mobile, char *out, size_t n);
+void page_map_components(Page *p);   /* tinta -> signos, tras poner signos guardados */
+
+/* plantilla.c: plantilla de lectura en HTML (imagen, transliteración, palabras, traducción) */
+int  plantilla_html(const Doc *d, const Options *o, const char *path, const char *title, int *nlines);
 
 /* gui.c */
 int      gui_run(Doc *doc, Options *o, TemplateSet *ts);
