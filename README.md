@@ -126,6 +126,18 @@ sus signos y su lectura por palabras.
 
 <img src="docs/capturas/texto-mdc.png" alt="Un archivo MdC propio abierto en el lector: cuatro renglones dibujados con su MdC y las palabras del diccionario; un código desconocido sale como ?" width="640">
 
+**Abrir como página** (en el lector) convierte el texto, del corpus o propio, en un
+documento como los escaneados. Sus signos se dibujan con la fuente de jeroglíficos,
+respetando los cuadrados (`:` apila y `*` pone al lado), en páginas de hasta 26
+renglones de 30 cuadrados como mucho (un renglón más largo sigue en el siguiente).
+Cada signo lleva ya su código, en azul como corregido. Desde ahí funciona todo lo de
+las páginas: **Rodear**, **Varios**, **Palabras**, poner traducciones en la página,
+**Marcar signo**, **Deshacer**/**Rehacer**, **Guardar proyecto**, **Exportar MdC** y
+**Exportar plantilla** en PDF o HTML. En la plantilla, la traducción del renglón sale
+del propio corpus.
+**Zona**, **Otra zona**, **Sentido** y **Texto** vuelven a reconocer la imagen con el
+OCR, como en cualquier página, y se pueden deshacer.
+
 ## Inscripciones, columnas y sentido de lectura
 
 Si la imagen no parece una página de libro (no salen varios renglones con muchos

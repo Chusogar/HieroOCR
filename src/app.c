@@ -409,3 +409,321 @@ int doc_to_mdc(Doc *d, const Options *o, const TemplateSet *ts, Str *out)
     }
     return ok;
 }
+
+/* ======================================================================
+ * Un texto en MdC (del corpus de OpenGlyph o de un archivo) convertido en un
+ * documento como si fuera una página escaneada: se dibujan sus signos con la
+ * fuente de jeroglíficos (respetando los cuadrados: «:» apila, «*» pone al
+ * lado) y se crean los renglones y los signos con sus códigos ya puestos. Así
+ * se puede usar con él todo lo de las páginas (Zona, Rodear, Palabras,
+ * traducciones en la página, plantilla, proyecto...).
+ * ====================================================================== */
+
+#include <SDL_ttf.h>
+
+#define TQ        72     /* lado del cuadrado, en píxeles */
+#define TGAP      12     /* entre cuadrados */
+#define TLINE     (TQ + 54)
+#define TMARGIN   70
+#define TMAXQ     30     /* cuadrados por renglón dibujado */
+#define TLINES    26     /* renglones por página */
+
+typedef struct { int id; int row, col, nrow, ncol[8]; } TSign;
+typedef struct { TSign s[24]; int n, nrow; } TQuad;
+
+/* Parte un renglón de MdC en cuadrados (con «:» y «*»). Devuelve cuántos. */
+static int mdc_quadrats(const char *mdc, TQuad *q, int maxq)
+{
+    int nq = 0, row = 0, col = 0;
+    TQuad *cur = NULL;
+    const char *s = mdc;
+    const char *endq = " -\t\r\n!,;";
+    while (*s && nq <= maxq) {
+        if (s[0] == '+' && s[1] == 's') { s += 2; continue; }
+        if (s[0] == '+' && s[1]) {   /* comentarios y textos */
+            const char *e = strstr(s + 2, "+s");
+            s = e ? e + 2 : s + strlen(s);
+            continue;
+        }
+        if (*s == '<') {
+            s++;
+            for (int k = 0; k < 2 && *s && strchr("SFHsfh0123", *s); k++)
+                s++;
+            continue;
+        }
+        if (strchr(endq, *s)) {   /* fin del cuadrado */
+            cur = NULL;
+            s++;
+            continue;
+        }
+        if (*s == ':') { if (cur) { row++; col = 0; } s++; continue; }
+        if (*s == '*' || *s == '&' || *s == '^') { if (cur) col++; s++; continue; }
+        if (*s == '>' || strchr("()[]{}", *s)) { s++; continue; }
+        char tok[64];
+        int k = 0;
+        while (*s && !strchr(endq, *s) && !strchr(":*&^()[]{}<>", *s) && k < (int)sizeof tok - 1)
+            tok[k++] = *s++;
+        tok[k] = 0;
+        if (tok[0] == '$' || tok[0] == '|' || tok[0] == '#' || tok[0] == '"' || tok[0] == '\'' ||
+            !strcmp(tok, "..") || !strcmp(tok, ".") || !strcmp(tok, "o") || !strcmp(tok, "O"))
+            continue;
+        char *cut = strpbrk(tok, "\\#");
+        if (cut)
+            *cut = 0;
+        int id = -1, unk = 0;
+        if (!tok[0] || mdc_to_ids(tok, &id, 1, &unk) != 1 || id < 0)
+            continue;
+        if (!cur) {
+            if (nq == maxq)
+                break;
+            cur = &q[nq++];
+            memset(cur, 0, sizeof *cur);
+            row = col = 0;
+        }
+        if (cur->n < 24 && row < 8) {
+            cur->s[cur->n++] = (TSign){id, row, col, 0, {0}};
+            if (row + 1 > cur->nrow)
+                cur->nrow = row + 1;
+        }
+    }
+    return nq;
+}
+
+/* Máscaras de los signos ya dibujados con la fuente (se repiten mucho). */
+typedef struct { uint32_t cp; uint8_t *m; int w, h; } MaskCache;
+#define NMCACHE 4096
+
+static const uint8_t *cached_glyph(MaskCache *mc, TTF_Font *font, uint32_t cp, int *w, int *h)
+{
+    unsigned i = (cp * 2654435761u) & (NMCACHE - 1);
+    for (int k = 0; k < NMCACHE; k++, i = (i + 1) & (NMCACHE - 1)) {
+        if (mc[i].cp == cp) {
+            *w = mc[i].w;
+            *h = mc[i].h;
+            return mc[i].m;
+        }
+        if (!mc[i].cp) {
+            mc[i].cp = cp;
+            mc[i].m = render_glyph(font, cp, &mc[i].w, &mc[i].h);
+            *w = mc[i].w;
+            *h = mc[i].h;
+            return mc[i].m;
+        }
+    }
+    return NULL;
+}
+
+/* Dibuja una máscara (1 = tinta) reducida en la imagen gris, con suavizado. */
+static void draw_mask(uint8_t *img, int W, int H, const uint8_t *m, int mw, int mh, int x0, int y0, int dw, int dh)
+{
+    for (int y = 0; y < dh; y++)
+        for (int x = 0; x < dw; x++) {
+            int sx0 = x * mw / dw, sx1 = (x + 1) * mw / dw, sy0 = y * mh / dh, sy1 = (y + 1) * mh / dh;
+            if (sx1 <= sx0) sx1 = sx0 + 1;
+            if (sy1 <= sy0) sy1 = sy0 + 1;
+            int ink = 0, n = 0;
+            for (int yy = sy0; yy < sy1 && yy < mh; yy++)
+                for (int xx = sx0; xx < sx1 && xx < mw; xx++, n++)
+                    ink += m[(size_t)yy * mw + xx];
+            int X = x0 + x, Y = y0 + y;
+            if (n && X >= 0 && Y >= 0 && X < W && Y < H) {
+                int v = 255 - 255 * ink / n;
+                uint8_t *d = &img[(size_t)Y * W + X];
+                if (v < *d)
+                    *d = (uint8_t)v;
+            }
+        }
+}
+
+int doc_from_mdc(Doc *d, const Options *o, const TemplateSet *ts, char **lines, int n, const char *title,
+                 void (*progress)(void *ud, int i, int n), void *ud)
+{
+    memset(d, 0, sizeof *d);
+    if (n <= 0 || !o->font || tmpdir_create(d->tmpdir) != 0)
+        return -1;
+    if (!TTF_WasInit() && TTF_Init() != 0)
+        return -1;
+    TTF_Font *font = TTF_OpenFont(o->font, 120);
+    MaskCache *mc = calloc(NMCACHE, sizeof(MaskCache));
+    if (!font || !mc) {
+        if (font)
+            TTF_CloseFont(font);
+        free(mc);
+        return -1;
+    }
+    snprintf(d->title, sizeof d->title, "%s", title ? title : "");
+    /* escala común: un signo de cuadrado entero (A1) ocupa casi todo el cuadrado */
+    float base = 0.9f * TQ / 100.0f;
+    {
+        int w = 0, h = 0;
+        uint8_t *m = render_glyph(font, 0x13000, &w, &h);   /* A1 */
+        if (m && h > 0)
+            base = 0.9f * TQ / h;
+        free(m);
+    }
+    /* renglones dibujados: los del texto, partidos si tienen más de TMAXQ cuadrados */
+    typedef struct { TQuad *q; int nq; } Row;
+    int caprow = 64, nrow = 0;
+    Row *rows = malloc(sizeof(Row) * (size_t)caprow);
+    static TQuad tmp[4096];
+    for (int i = 0; i < n && rows; i++) {
+        int nq = mdc_quadrats(lines[i] ? lines[i] : "", tmp, 4096);
+        for (int a = 0; a < nq; a += TMAXQ) {
+            if (nrow == caprow) {
+                caprow *= 2;
+                Row *nr = realloc(rows, sizeof(Row) * (size_t)caprow);
+                if (!nr)
+                    break;
+                rows = nr;
+            }
+            int k = nq - a < TMAXQ ? nq - a : TMAXQ;
+            rows[nrow].q = malloc(sizeof(TQuad) * (size_t)k);
+            if (!rows[nrow].q)
+                break;
+            memcpy(rows[nrow].q, tmp + a, sizeof(TQuad) * (size_t)k);
+            rows[nrow++].nq = k;
+        }
+    }
+    int np = (nrow + TLINES - 1) / TLINES;
+    d->pages = np ? calloc((size_t)np, sizeof(Page)) : NULL;
+    int err = !d->pages;
+    Options so = *o;   /* la segmentación de una página de libro, renglones de izquierda a derecha */
+    so.kind = KIND_PAGE;
+    so.layout = LAYOUT_ROWS;
+    so.dir = DIR_LTR;
+    so.flatten = 0;
+    for (int pi = 0; pi < np && !err; pi++) {
+        if (progress)
+            progress(ud, pi, np);
+        int r0 = pi * TLINES, r1 = r0 + TLINES < nrow ? r0 + TLINES : nrow;
+        int maxq = 1;
+        for (int r = r0; r < r1; r++)
+            if (rows[r].nq > maxq)
+                maxq = rows[r].nq;
+        int W = 2 * TMARGIN + maxq * (TQ + TGAP), H = 2 * TMARGIN + (r1 - r0) * TLINE;
+        uint8_t *img = malloc((size_t)W * H);
+        Line *ln = calloc((size_t)(r1 - r0), sizeof(Line));
+        int capg = 256, ng = 0;
+        Glyph *gs = malloc(sizeof(Glyph) * (size_t)capg);
+        if (!img || !ln || !gs) {
+            free(img); free(ln); free(gs);
+            err = 1;
+            break;
+        }
+        memset(img, 255, (size_t)W * H);
+        for (int r = r0; r < r1; r++) {
+            int L = r - r0, ytop = TMARGIN + L * TLINE;
+            Line *li = &ln[L];
+            li->r = (Rect){1 << 30, 1 << 30, -1, -1};
+            li->q = TQ;
+            for (int k = 0; k < rows[r].nq; k++) {
+                TQuad *q = &rows[r].q[k];
+                int xq = TMARGIN + k * (TQ + TGAP);
+                int ncol[8] = {0};
+                for (int j = 0; j < q->n; j++)
+                    if (q->s[j].col + 1 > ncol[q->s[j].row])
+                        ncol[q->s[j].row] = q->s[j].col + 1;
+                int nr = q->nrow ? q->nrow : 1;
+                for (int j = 0; j < q->n; j++) {
+                    const TSign *sg = &q->s[j];
+                    const char *code = sign_code(sg->id);
+                    uint32_t cp = ts_codepoint(ts, code);
+                    int mw = 0, mh = 0;
+                    const uint8_t *m = cp ? cached_glyph(mc, font, cp, &mw, &mh) : NULL;
+                    if (!m || mw <= 0 || mh <= 0)
+                        continue;
+                    int cw = TQ / (ncol[sg->row] ? ncol[sg->row] : 1) - 4, ch = TQ / nr - 4;
+                    float sc = base;
+                    if (mw * sc > cw) sc = (float)cw / mw;
+                    if (mh * sc > ch) sc = (float)ch / mh;
+                    int dw = (int)(mw * sc + 0.5f), dh = (int)(mh * sc + 0.5f);
+                    if (dw < 3) dw = 3;
+                    if (dh < 3) dh = 3;
+                    int cx = xq + (TQ * sg->col + TQ / 2) / (ncol[sg->row] ? ncol[sg->row] : 1) +
+                             (ncol[sg->row] > 1 ? 0 : 0);
+                    int cy = ytop + (TQ * sg->row + TQ / 2) / nr;
+                    if (nr == 1)   /* un solo piso: los signos bajos, apoyados en la línea */
+                        cy = ytop + TQ - dh / 2 - 2;
+                    int x0 = cx - dw / 2, y0 = cy - dh / 2;
+                    if (ncol[sg->row] > 1)   /* varios lado a lado: repartidos en su anchura */
+                        x0 = xq + sg->col * TQ / ncol[sg->row] + (TQ / ncol[sg->row] - dw) / 2;
+                    draw_mask(img, W, H, m, mw, mh, x0, y0, dw, dh);
+                    if (ng == capg) {
+                        capg *= 2;
+                        Glyph *nn = realloc(gs, sizeof(Glyph) * (size_t)capg);
+                        if (!nn)
+                            break;
+                        gs = nn;
+                    }
+                    Glyph *g = &gs[ng++];
+                    memset(g, 0, sizeof *g);
+                    g->r = (Rect){x0, y0, x0 + dw - 1, y0 + dh - 1};
+                    g->line = L;
+                    g->alive = 1;
+                    g->manual = 1;   /* el código viene del texto */
+                    snprintf(g->code, CODE_LEN, "%s", code);
+                    if (g->r.x0 < li->r.x0) li->r.x0 = g->r.x0;
+                    if (g->r.y0 < li->r.y0) li->r.y0 = g->r.y0;
+                    if (g->r.x1 > li->r.x1) li->r.x1 = g->r.x1;
+                    if (g->r.y1 > li->r.y1) li->r.y1 = g->r.y1;
+                }
+            }
+            if (li->r.x1 < 0)   /* renglón vacío (sólo signos desconocidos) */
+                li->r = (Rect){TMARGIN, ytop, TMARGIN + TQ, ytop + TQ};
+        }
+        Page *p = &d->pages[pi];
+        p->pageno = pi + 1;
+        snprintf(p->path, sizeof p->path, "%s/texto-%03d.png", d->tmpdir, pi + 1);
+        /* en gris de 8 bits (paleta): el PNG se escribe tres veces más deprisa que en RGB */
+        SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, W, H, 8, SDL_PIXELFORMAT_INDEX8);
+        if (s && s->format->palette) {
+            SDL_Color pal[256];
+            for (int v = 0; v < 256; v++)
+                pal[v] = (SDL_Color){(Uint8)v, (Uint8)v, (Uint8)v, 255};
+            SDL_SetPaletteColors(s->format->palette, pal, 0, 256);
+            for (int y = 0; y < H; y++)
+                memcpy((uint8_t *)s->pixels + (size_t)y * s->pitch, img + (size_t)y * W, (size_t)W);
+            if (IMG_SavePNG(s, p->path) != 0)
+                err = 1;
+            SDL_FreeSurface(s);
+        } else {
+            err = 1;
+        }
+        free(img);
+        /* la tinta, segmentada como una página, y encima los renglones y signos de verdad */
+        p->roi = (Rect){0, 0, W - 1, H - 1};
+        if (err || gray_load(p->path, &p->gray) != 0) {
+            free(ln); free(gs);
+            err = 1;
+            break;
+        }
+        page_segment(p, &so);
+        free(p->lines);
+        p->lines = ln;
+        p->nlines = r1 - r0;
+        free(p->g);
+        p->g = gs;
+        p->ng = p->capg = ng;
+        p->nul = 0;
+        p->insc = 0;
+        p->skew = 0;
+        p->zone = p->roi;
+        page_map_components(p);
+        /* (los candidatos de cada signo se calculan en la interfaz al elegirlo: con
+         * textos largos, calcularlos todos aquí tarda demasiado) */
+        p->processed = 1;
+        d->np = pi + 1;
+    }
+    for (int r = 0; r < nrow; r++)
+        free(rows[r].q);
+    free(rows);
+    TTF_CloseFont(font);
+    for (int i = 0; i < NMCACHE; i++)
+        free(mc[i].m);
+    free(mc);
+    if (err || d->np == 0) {
+        doc_free(d);
+        return -1;
+    }
+    return 0;
+}
