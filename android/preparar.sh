@@ -54,4 +54,17 @@ if [ ! -f "$DATOS/$FUENTE" ]; then
     curl -fsSL -o "$DATOS/$FUENTE" \
         "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansEgyptianHieroglyphs/hinted/ttf/$FUENTE"
 fi
+# DejaVu Sans: la plantilla en PDF la usa para la transliteración (ꜣ, ꜥ, ḥ, ḫ, ẖ...)
+if [ ! -f "$DATOS/DejaVuSans.ttf" ]; then
+    if [ -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]; then
+        cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf "$DATOS/"
+    else
+        echo "Descargando DejaVu Sans..."
+        T=$(mktemp -d)
+        curl -fsSL -o "$T/dejavu.zip" \
+            https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip
+        unzip -q -o -j "$T/dejavu.zip" dejavu-fonts-ttf-2.37/ttf/DejaVuSans.ttf -d "$DATOS"
+        rm -rf "$T"
+    fi
+fi
 echo "Listo. Compila con: cd android && ./gradlew assembleRelease"

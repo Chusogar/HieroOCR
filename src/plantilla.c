@@ -1,7 +1,7 @@
 /*
- * Plantilla de lectura (como los cuadernos de ejercicios de estelas): un
- * archivo HTML que se abre en cualquier navegador y se imprime o se guarda en
- * PDF. Cada renglón reconocido es un recuadro con cuatro bandas:
+ * Plantilla de lectura (como los cuadernos de ejercicios de estelas), en HTML
+ * (se abre en cualquier navegador) o en PDF (A4, listo para imprimir). Cada
+ * renglón reconocido es un recuadro con cuatro bandas:
  *
  *   1. la imagen del renglón (lo exportado de la zona),
  *   2. la transliteración, palabra a palabra,
@@ -49,10 +49,11 @@ static void base64(FILE *f, const unsigned char *b, size_t n)
 }
 
 /* El renglón recortado de la imagen (ya enderezada), en PNG dentro del HTML. */
-static int put_line_image(FILE *f, const Page *p, const Line *ln)
+/* El renglón recortado de la imagen (ya enderezada), con el papel en blanco. */
+static SDL_Surface *line_surface(const Page *p, const Line *ln)
 {
     if (!p->gray.px)
-        return 0;
+        return NULL;
     int m = (int)(ln->q * 0.18f) + 4;
     int x0 = ln->r.x0 - m, y0 = ln->r.y0 - m, x1 = ln->r.x1 + m, y1 = ln->r.y1 + m;
     if (x0 < 0) x0 = 0;
@@ -61,10 +62,10 @@ static int put_line_image(FILE *f, const Page *p, const Line *ln)
     if (y1 >= p->gray.h) y1 = p->gray.h - 1;
     int w = x1 - x0 + 1, h = y1 - y0 + 1;
     if (w <= 0 || h <= 0)
-        return 0;
+        return NULL;
     SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24);
     if (!s)
-        return 0;
+        return NULL;
     /* fondo a blanco: el papel (tono más frecuente de lo claro) pasa a 255 */
     long hist[256] = {0};
     for (int y = 0; y < h; y++) {
@@ -85,27 +86,46 @@ static int put_line_image(FILE *f, const Page *p, const Line *ln)
             d[3 * x] = d[3 * x + 1] = d[3 * x + 2] = (uint8_t)(v > 255 ? 255 : v);
         }
     }
-    int ok = 0;
-    size_t cap = (size_t)w * h * 3 + 4096;
+    return s;
+}
+
+/* PNG de una superficie, en memoria (hay que liberarlo). */
+static unsigned char *png_bytes(SDL_Surface *s, size_t *n)
+{
+    size_t cap = (size_t)s->w * s->h * 4 + 65536;
     unsigned char *buf = malloc(cap);
     SDL_RWops *rw = buf ? SDL_RWFromMem(buf, (int)cap) : NULL;
-    if (rw && IMG_SavePNG_RW(s, rw, 0) == 0) {
-        size_t n = (size_t)SDL_RWtell(rw);
+    int ok = rw && IMG_SavePNG_RW(s, rw, 0) == 0;
+    *n = ok ? (size_t)SDL_RWtell(rw) : 0;
+    if (rw)
+        SDL_RWclose(rw);
+    if (!ok) {
+        free(buf);
+        return NULL;
+    }
+    return buf;
+}
+
+static int put_line_image(FILE *f, const Page *p, const Line *ln)
+{
+    SDL_Surface *s = line_surface(p, ln);
+    if (!s)
+        return 0;
+    size_t n = 0;
+    unsigned char *buf = png_bytes(s, &n);
+    if (buf) {
         /* a tamaño de impresión: el alto del renglón, unos 9 mm por cuadrado */
-        float mm = ln->vertical ? 0 : 9.0f * h / (ln->q > 1 ? ln->q : h);
+        float mm = ln->vertical ? 0 : 9.0f * s->h / (ln->q > 1 ? ln->q : s->h);
         if (ln->vertical)
             fprintf(f, "<img class=\"col\" alt=\"\" src=\"data:image/png;base64,");
         else
             fprintf(f, "<img alt=\"\" style=\"height:%.1fmm\" src=\"data:image/png;base64,", mm);
         base64(f, buf, n);
         fputs("\">", f);
-        ok = 1;
+        free(buf);
     }
-    if (rw)
-        SDL_RWclose(rw);
-    free(buf);
     SDL_FreeSurface(s);
-    return ok;
+    return buf != NULL;
 }
 
 /* Una palabra de la plantilla: puesta en la página por el usuario o leída
@@ -299,6 +319,587 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
         return -1;
     }
     remove(path);   /* (en Windows rename no sustituye) */
+    if (rename(tmp, path) != 0)
+        return -1;
+    if (nlines)
+        *nlines = num;
+    return 0;
+}
+
+/* ======================================================================
+ * PDF: la misma plantilla dibujada en páginas A4 a 200 ppp (con SDL_ttf y la
+ * fuente de la interfaz, con otras de respaldo para los caracteres que no
+ * tenga) y guardada como imágenes en un PDF (PNG sin pérdida dentro del PDF).
+ * ====================================================================== */
+
+#include <SDL_ttf.h>
+
+#define DPI   200
+#define PW    1654                 /* A4 a 200 ppp */
+#define PH    2339
+#define MX    110                  /* márgenes (14 mm y 15 mm) */
+#define MY    118
+#define PT(x) ((int)((x) * DPI / 72.0f + 0.5f))
+#define MM(x) ((int)((x) * DPI / 25.4f + 0.5f))
+
+typedef struct { TTF_Font *f[6]; int n; } FontSet;
+
+static const char *pdf_font_paths[] = {
+    "datos/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    "/Library/Fonts/Arial Unicode.ttf",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/system/fonts/NotoSans-Regular.ttf",          /* Android */
+    "/system/fonts/Roboto-Regular.ttf",
+    "/system/fonts/DroidSans.ttf",
+    "C:/Windows/Fonts/segoeui.ttf",
+    "C:/Windows/Fonts/arial.ttf",
+    "C:/Windows/Fonts/times.ttf",
+    NULL
+};
+
+static void fontset_add(FontSet *fs, const char *path, int px, int style)
+{
+    if (fs->n >= 6 || !path)
+        return;
+    TTF_Font *f = TTF_OpenFont(path, px);
+    if (!f)
+        return;
+    TTF_SetFontStyle(f, style);
+    fs->f[fs->n++] = f;
+}
+
+static int fontset_open(FontSet *fs, const Options *o, int px, int style)
+{
+    memset(fs, 0, sizeof *fs);
+    if (!TTF_WasInit() && TTF_Init() != 0)
+        return -1;
+    if (o->list) {   /* la que va con los datos (junto a gardiner.tsv) */
+        char p[1100];
+        const char *sl = strrchr(o->list, '/'), *bs = strrchr(o->list, '\\');
+        if (bs && (!sl || bs > sl))
+            sl = bs;
+        if (sl) {
+            snprintf(p, sizeof p, "%.*s/DejaVuSans.ttf", (int)(sl - o->list), o->list);
+            fontset_add(fs, p, px, style);
+        }
+    }
+    for (const char **p = pdf_font_paths; *p && fs->n < 6; p++)
+        fontset_add(fs, *p, px, style);
+    const char *win = getenv("WINDIR");
+    if (win && fs->n < 6) {
+        char p[600];
+        snprintf(p, sizeof p, "%s\\Fonts\\segoeui.ttf", win);
+        fontset_add(fs, p, px, style);
+    }
+    return fs->n ? 0 : -1;
+}
+
+static void fontset_close(FontSet *fs)
+{
+    for (int i = 0; i < fs->n; i++)
+        TTF_CloseFont(fs->f[i]);
+    fs->n = 0;
+}
+
+static uint32_t utf8_next(const char **s)
+{
+    const unsigned char *p = (const unsigned char *)*s;
+    uint32_t c = *p;
+    int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    if (n > 1)
+        c &= n == 2 ? 0x1F : n == 3 ? 0x0F : 0x07;
+    for (int i = 1; i < n; i++) {
+        if ((p[i] & 0xC0) != 0x80) {
+            *s += i;
+            return 0xFFFD;
+        }
+        c = c << 6 | (p[i] & 0x3F);
+    }
+    *s += n;
+    return c;
+}
+
+static int font_for(const FontSet *fs, uint32_t cp)
+{
+    if (cp < 0x80)
+        return 0;
+    for (int i = 0; i < fs->n; i++)
+        if (TTF_GlyphIsProvided32(fs->f[i], cp))
+            return i;
+    return 0;
+}
+
+/* Mide (dst = NULL) o dibuja un texto, por tramos de la misma fuente. */
+static int text_run(const FontSet *fs, SDL_Surface *dst, int x, int y, const char *s, SDL_Color col)
+{
+    int w = 0;
+    char run[1024];
+    while (*s) {
+        const char *st = s;
+        int fi = font_for(fs, utf8_next(&s)), n;
+        for (;;) {
+            const char *t = s;
+            if (!*t || font_for(fs, utf8_next(&t)) != fi)
+                break;
+            s = t;
+        }
+        n = (int)(s - st) < (int)sizeof run - 1 ? (int)(s - st) : (int)sizeof run - 1;
+        memcpy(run, st, (size_t)n);
+        run[n] = 0;
+        int rw = 0, rh = 0;
+        TTF_SizeUTF8(fs->f[fi], run, &rw, &rh);
+        if (dst) {
+            SDL_Surface *t = TTF_RenderUTF8_Blended(fs->f[fi], run, col);
+            if (t) {
+                /* misma línea base en todas las fuentes */
+                SDL_Rect r = {x + w, y + TTF_FontAscent(fs->f[0]) - TTF_FontAscent(fs->f[fi]), t->w, t->h};
+                SDL_BlitSurface(t, NULL, dst, &r);
+                SDL_FreeSurface(t);
+            }
+        }
+        w += rw;
+    }
+    return w;
+}
+
+static int text_w(const FontSet *fs, const char *s) { return text_run(fs, NULL, 0, 0, s, (SDL_Color){0, 0, 0, 255}); }
+static int skip(const FontSet *fs) { return TTF_FontLineSkip(fs->f[0]); }
+
+/* Parte un texto en renglones de como mucho maxw píxeles (por los espacios). */
+static int wrap(const FontSet *fs, const char *s, int maxw, char out[][400], int maxl)
+{
+    int n = 0;
+    char line[400] = "";
+    while (*s && n < maxl) {
+        while (*s == ' ')
+            s++;
+        const char *e = s;
+        while (*e && *e != ' ')
+            e++;
+        char word[400];
+        snprintf(word, sizeof word, "%.*s", (int)(e - s), s);
+        char cand[820];
+        snprintf(cand, sizeof cand, "%s%s%s", line, line[0] ? " " : "", word);
+        if (line[0] && text_w(fs, cand) > maxw) {
+            snprintf(out[n++], 400, "%s", line);
+            snprintf(line, sizeof line, "%s", word);
+        } else {
+            snprintf(line, sizeof line, "%.399s", cand);
+        }
+        s = e;
+    }
+    if (line[0] && n < maxl)
+        snprintf(out[n++], 400, "%s", line);
+    return n;
+}
+
+static void fill(SDL_Surface *s, int x, int y, int w, int h, int v)
+{
+    SDL_Rect r = {x, y, w, h};
+    SDL_FillRect(s, &r, SDL_MapRGB(s->format, (Uint8)v, (Uint8)v, (Uint8)v));
+}
+
+/* Copia src (gris en RGB) reducida o ampliada a dw x dh, promediando. */
+static void put_scaled(SDL_Surface *dst, int dx, int dy, int dw, int dh, SDL_Surface *src)
+{
+    if (dw <= 0 || dh <= 0)
+        return;
+    for (int y = 0; y < dh; y++) {
+        int sy0 = (int)((long)y * src->h / dh), sy1 = (int)((long)(y + 1) * src->h / dh);
+        if (sy1 <= sy0) sy1 = sy0 + 1;
+        if (dy + y < 0 || dy + y >= dst->h)
+            continue;
+        uint8_t *d = (uint8_t *)dst->pixels + (size_t)(dy + y) * dst->pitch;
+        for (int x = 0; x < dw; x++) {
+            int sx0 = (int)((long)x * src->w / dw), sx1 = (int)((long)(x + 1) * src->w / dw);
+            if (sx1 <= sx0) sx1 = sx0 + 1;
+            long sum = 0, cnt = 0;
+            for (int yy = sy0; yy < sy1 && yy < src->h; yy++) {
+                const uint8_t *r = (const uint8_t *)src->pixels + (size_t)yy * src->pitch;
+                for (int xx = sx0; xx < sx1 && xx < src->w; xx++, cnt++)
+                    sum += r[3 * xx];
+            }
+            if (dx + x < 0 || dx + x >= dst->w || !cnt)
+                continue;
+            uint8_t v = (uint8_t)(sum / cnt);
+            d[3 * (dx + x)] = d[3 * (dx + x) + 1] = d[3 * (dx + x) + 2] = v;
+        }
+    }
+}
+
+/* ---- el archivo PDF ---- */
+
+typedef struct {
+    FILE *f;
+    long  off[4096];
+    int   nobj;
+    int   pages[1024], npages;
+} Pdf;
+
+static int pdf_obj(Pdf *p)
+{
+    if (p->nobj + 1 >= 4096)
+        return -1;
+    p->nobj++;
+    p->off[p->nobj] = ftell(p->f);
+    fprintf(p->f, "%d 0 obj\n", p->nobj);
+    return p->nobj;
+}
+
+static uint32_t be32(const unsigned char *b) { return (uint32_t)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]; }
+
+/* Una página: la imagen entera, en PNG (sus datos IDAT van tal cual, con
+ * predictor PNG) o, si el PNG no es RGB/gris de 8 bits, en JPEG. */
+static int pdf_page(Pdf *p, SDL_Surface *page)
+{
+    size_t n = 0;
+    unsigned char *png = png_bytes(page, &n), *idat = NULL;
+    size_t ni = 0;
+    int colors = 0, w = page->w, h = page->h;
+    if (png && n > 33 && memcmp(png, "\x89PNG\r\n\x1a\n", 8) == 0) {
+        size_t pos = 8;
+        int ok = 1;
+        idat = malloc(n);
+        while (idat && pos + 12 <= n) {
+            uint32_t len = be32(png + pos);
+            const unsigned char *type = png + pos + 4, *data = png + pos + 8;
+            if (pos + 12 + len > n)
+                break;
+            if (!memcmp(type, "IHDR", 4)) {
+                w = (int)be32(data);
+                h = (int)be32(data + 4);
+                if (data[8] != 8 || data[12] != 0 || (data[9] != 2 && data[9] != 0))
+                    ok = 0;
+                colors = data[9] == 2 ? 3 : 1;
+            } else if (!memcmp(type, "IDAT", 4)) {
+                memcpy(idat + ni, data, len);
+                ni += len;
+            }
+            pos += 12 + len;
+        }
+        if (!ok || !ni) {
+            free(idat);
+            idat = NULL;
+        }
+    }
+    unsigned char *jpg = NULL;
+    size_t nj = 0;
+    if (!idat) {   /* JPEG de buena calidad */
+        size_t cap = (size_t)page->w * page->h * 3 + 65536;
+        jpg = malloc(cap);
+        SDL_RWops *rw = jpg ? SDL_RWFromMem(jpg, (int)cap) : NULL;
+        if (rw && IMG_SaveJPG_RW(page, rw, 0, 92) == 0)
+            nj = (size_t)SDL_RWtell(rw);
+        if (rw)
+            SDL_RWclose(rw);
+        if (!nj) {
+            free(jpg);
+            free(png);
+            return -1;
+        }
+        w = page->w;
+        h = page->h;
+    }
+    int img = pdf_obj(p);
+    if (idat) {
+        fprintf(p->f, "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /%s "
+                "/BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors %d "
+                "/BitsPerComponent 8 /Columns %d >> /Length %lu >>\nstream\n",
+                w, h, colors == 3 ? "DeviceRGB" : "DeviceGray", colors, w, (unsigned long)ni);
+        fwrite(idat, 1, ni, p->f);
+    } else {
+        fprintf(p->f, "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB "
+                "/BitsPerComponent 8 /Filter /DCTDecode /Length %lu >>\nstream\n", w, h, (unsigned long)nj);
+        fwrite(jpg, 1, nj, p->f);
+    }
+    fputs("\nendstream\nendobj\n", p->f);
+    free(idat);
+    free(jpg);
+    free(png);
+    char cont[128];
+    int cl = snprintf(cont, sizeof cont, "q 595.28 0 0 841.89 0 0 cm /Im0 Do Q\n");
+    int co = pdf_obj(p);
+    fprintf(p->f, "<< /Length %d >>\nstream\n%sendstream\nendobj\n", cl, cont);
+    int po = pdf_obj(p);
+    /* el árbol de páginas es el objeto 2 */
+    fprintf(p->f, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents %d 0 R "
+            "/Resources << /XObject << /Im0 %d 0 R >> >> >>\nendobj\n", co, img);
+    if (p->npages < 1024)
+        p->pages[p->npages++] = po;
+    return 0;
+}
+
+/* Cadena de texto PDF en UTF-16BE (para el título). */
+static void pdf_utf16(FILE *f, const char *s)
+{
+    fputs("<FEFF", f);
+    while (*s) {
+        uint32_t c = utf8_next(&s);
+        if (c >= 0x10000) {
+            c -= 0x10000;
+            fprintf(f, "%04X%04X", 0xD800 + (c >> 10), 0xDC00 + (c & 0x3FF));
+        } else {
+            fprintf(f, "%04X", c);
+        }
+    }
+    fputs(">", f);
+}
+
+/* ---- maquetación ---- */
+
+typedef struct {
+    FontSet title, note, h2, tr, trad, sup, src;
+    SDL_Surface *page;
+    Pdf *pdf;
+    int y, npage;
+} Lay;
+
+static SDL_Color GREY(int v) { return (SDL_Color){(Uint8)v, (Uint8)v, (Uint8)v, 255}; }
+
+static int new_page(Lay *L)
+{
+    if (L->page) {
+        if (pdf_page(L->pdf, L->page) != 0)
+            return -1;
+        SDL_FreeSurface(L->page);
+    }
+    L->page = SDL_CreateRGBSurfaceWithFormat(0, PW, PH, 24, SDL_PIXELFORMAT_RGB24);
+    if (!L->page)
+        return -1;
+    fill(L->page, 0, 0, PW, PH, 255);
+    L->y = MY;
+    L->npage++;
+    char num[32];   /* número de página abajo */
+    snprintf(num, sizeof num, "%d", L->npage);
+    text_run(&L->note, L->page, (PW - text_w(&L->note, num)) / 2, PH - MY / 2 - skip(&L->note) / 2, num, GREY(110));
+    return 0;
+}
+
+#define CELLMAX 64
+typedef struct { int x, w, ntr; char trad[6][400]; } Cell;
+
+/* Alto (y, si draw, dibujo) del recuadro de un renglón a partir de y0. */
+static int block(Lay *L, int draw, int y0, SDL_Surface *img, const Line *ln, const Word *w, int nw, int num,
+                 const char *full, const char *fullsrc)
+{
+    const int BW = PW - 2 * MX, pad = MM(2), line = 2;
+    int y = y0;
+    SDL_Surface *pg = draw ? L->page : NULL;
+    /* banda 1: la imagen, a unos 9 mm por cuadrado */
+    int ih = 0, iw = 0;
+    if (img) {
+        float q = ln->q > 1 ? ln->q : (float)img->h;
+        ih = (int)(MM(9) * img->h / q);
+        if (ln->vertical && ih > MM(120))
+            ih = MM(120);
+        iw = (int)((long)img->w * ih / img->h);
+        if (iw > BW - 2 * MM(3)) {
+            iw = BW - 2 * MM(3);
+            ih = (int)((long)img->h * iw / img->w);
+        }
+    }
+    int b1 = (img ? ih : MM(10)) + 2 * MM(3);
+    if (pg && img)
+        put_scaled(pg, MX + (BW - iw) / 2, y + MM(3), iw, ih, img);
+    y += b1;
+
+    /* bandas 2 y 3: una casilla por palabra; si no caben en un renglón, siguen debajo */
+    char nb[16];
+    snprintf(nb, sizeof nb, "%d", num);
+    int supw = text_w(&L->sup, nb) + MM(1);
+    static Cell cell[MAXW];
+    int nc = nw ? nw : 1;
+    for (int k = 0; k < nc; k++) {
+        int wt = nw ? text_w(&L->tr, w[k].tr) : MM(30);
+        int wd = nw ? text_w(&L->trad, w[k].trad) : 0, lim = BW * 2 / 5;
+        if (wd > lim)
+            wd = lim;
+        cell[k].w = (wt > wd ? wt : wd) + 2 * pad + (k == 0 ? supw : 0);
+        if (cell[k].w > BW)
+            cell[k].w = BW;
+        cell[k].ntr = nw ? wrap(&L->trad, w[k].trad, cell[k].w - 2 * pad, cell[k].trad, 6) : 0;
+    }
+    for (int k = 0; k < nc;) {   /* una fila de casillas */
+        int sum = 0, e = k, maxl = 1;
+        while (e < nc && (e == k || sum + cell[e].w <= BW)) {
+            sum += cell[e].w;
+            if (cell[e].ntr > maxl)
+                maxl = cell[e].ntr;
+            e++;
+        }
+        int h2 = skip(&L->tr) + 2 * MM(1.5f), h3 = maxl * skip(&L->trad) + 2 * MM(1.5f);
+        if (!nw) {
+            h2 = MM(9);
+            h3 = MM(6);
+        }
+        if (pg) {
+            fill(pg, MX, y, BW, line, 102);                      /* raya sobre la transliteración */
+            fill(pg, MX, y + h2, BW, line, 102);                 /* raya entre las dos bandas */
+            int x = MX + (BW - sum) / 2;
+            for (int c = k; c < e; c++) {
+                SDL_Color col = nw && w[c].automatic ? GREY(119) : GREY(17);
+                int tx = x + pad;
+                if (c == 0) {
+                    text_run(&L->sup, pg, tx, y + MM(1.5f), nb, GREY(17));
+                    tx += supw;
+                }
+                if (nw) {
+                    int tw = text_w(&L->tr, w[c].tr), cw = cell[c].w - 2 * pad - (c == 0 ? supw : 0);
+                    text_run(&L->tr, pg, tx + (cw - tw) / 2, y + MM(1.5f), w[c].tr, col);
+                    for (int i = 0; i < cell[c].ntr; i++) {
+                        int lw = text_w(&L->trad, cell[c].trad[i]), aw = cell[c].w - 2 * pad;
+                        text_run(&L->trad, pg, x + pad + (aw - lw) / 2, y + h2 + MM(1.5f) + i * skip(&L->trad),
+                                 cell[c].trad[i], nw && w[c].automatic ? GREY(119) : GREY(34));
+                    }
+                }
+                x += cell[c].w;
+            }
+        }
+        y += h2 + h3;
+        k = e;
+    }
+
+    /* banda 4: la traducción del renglón (o en blanco para escribirla) */
+    char lines[12][400];
+    int nl = 0;
+    if (full && full[0]) {
+        char t[1200];
+        snprintf(t, sizeof t, "%s", full);
+        nl = wrap(&L->trad, t, BW - 2 * pad, lines, 10);
+    }
+    int h4 = nl * skip(&L->trad) + (fullsrc ? skip(&L->src) : 0) + 2 * MM(1.5f);
+    if (h4 < MM(12))
+        h4 = MM(12);
+    if (pg) {
+        fill(pg, MX, y, BW, line, 102);
+        for (int i = 0; i < nl; i++)
+            text_run(&L->trad, pg, MX + pad, y + MM(1.5f) + i * skip(&L->trad), lines[i], GREY(17));
+        if (fullsrc)
+            text_run(&L->src, pg, MX + pad, y + MM(1.5f) + nl * skip(&L->trad), fullsrc, GREY(102));
+    }
+    y += h4;
+    if (pg) {   /* el marco */
+        fill(pg, MX, y0, BW, 3, 51);
+        fill(pg, MX, y - 3, BW, 3, 51);
+        fill(pg, MX, y0, 3, y - y0, 51);
+        fill(pg, MX + BW - 3, y0, 3, y - y0, 51);
+    }
+    return y - y0;
+}
+
+int plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *title, int *nlines)
+{
+    Lay L;
+    memset(&L, 0, sizeof L);
+    int err = fontset_open(&L.title, o, PT(17), TTF_STYLE_NORMAL) | fontset_open(&L.note, o, PT(9), TTF_STYLE_NORMAL) |
+              fontset_open(&L.h2, o, PT(11), TTF_STYLE_NORMAL) | fontset_open(&L.tr, o, PT(10.5f), TTF_STYLE_ITALIC) |
+              fontset_open(&L.trad, o, PT(9.5f), TTF_STYLE_NORMAL) | fontset_open(&L.sup, o, PT(7.5f), TTF_STYLE_NORMAL) |
+              fontset_open(&L.src, o, PT(8), TTF_STYLE_NORMAL);
+    char tmp[1100];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    Pdf P;
+    memset(&P, 0, sizeof P);
+    P.f = err ? NULL : fopen(tmp, "wb");
+    if (!P.f) {
+        fontset_close(&L.title); fontset_close(&L.note); fontset_close(&L.h2); fontset_close(&L.tr);
+        fontset_close(&L.trad); fontset_close(&L.sup); fontset_close(&L.src);
+        return -1;
+    }
+    L.pdf = &P;
+    fputs("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n", P.f);
+    pdf_obj(&P);                       /* 1: catálogo */
+    fputs("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", P.f);
+    P.nobj = 2;                        /* 2: el árbol de páginas, al final */
+
+    int ok = new_page(&L) == 0, num = 0, npag = 0;
+    for (int i = 0; i < d->np; i++)
+        npag += d->pages[i].processed;
+    if (ok) {   /* cabecera */
+        text_run(&L.title, L.page, (PW - text_w(&L.title, title)) / 2, L.y, title, GREY(17));
+        L.y += skip(&L.title) + MM(1);
+        const char *nota = "Por renglón: jeroglíficos · transliteración · traducción de cada palabra · "
+                           "traducción del renglón. En gris, lo leído automáticamente con el diccionario.";
+        char ln2[3][400];
+        int n2 = wrap(&L.note, nota, PW - 2 * MX, ln2, 3);
+        for (int i = 0; i < n2; i++) {
+            text_run(&L.note, L.page, (PW - text_w(&L.note, ln2[i])) / 2, L.y, ln2[i], GREY(85));
+            L.y += skip(&L.note);
+        }
+        L.y += MM(6);
+    }
+    for (int pi = 0; ok && pi < d->np; pi++) {
+        const Page *p = &d->pages[pi];
+        if (!p->processed)
+            continue;
+        int head = npag > 1 || d->np > 1;
+        for (int l = 0; ok && l < p->nlines; l++) {
+            if (!line_has_signs(p, l))
+                continue;
+            num++;
+            static Word w[MAXW];
+            int ids[2048], ns = 0;
+            int nw = line_words(p, l, o, w, MAXW, ids, &ns);
+            float r = 0;
+            int c = ns >= 3 ? corpus_best_line(ids, ns, &r) : -1;
+            const CorpusLine *cl = c >= 0 && r >= 0.8f ? corpus_line(c) : NULL;
+            char src[300] = "";
+            if (cl && cl->trad && cl->trad[0])
+                snprintf(src, sizeof src, "(%s, %d; %.0f %% de coincidencia)", corpus_text_name(cl->text), cl->line, 100 * r);
+            else
+                cl = NULL;
+            SDL_Surface *img = line_surface(p, &p->lines[l]);
+            int hh = head ? skip(&L.h2) + MM(2) : 0;
+            int bh = block(&L, 0, 0, img, &p->lines[l], w, nw, num, cl ? cl->trad : NULL, cl ? src : NULL);
+            if (L.y + hh + bh > PH - MY && L.y > MY)
+                ok = new_page(&L) == 0;
+            if (ok && head) {   /* «Página n» antes del primer renglón de cada página del documento */
+                char h[48];
+                snprintf(h, sizeof h, "Página %d", p->pageno);
+                text_run(&L.h2, L.page, MX, L.y, h, GREY(68));
+                L.y += hh;
+                head = 0;
+            }
+            if (ok)
+                L.y += block(&L, 1, L.y, img, &p->lines[l], w, nw, num, cl ? cl->trad : NULL, cl ? src : NULL) + MM(7);
+            if (img)
+                SDL_FreeSurface(img);
+        }
+    }
+    if (ok && L.page)
+        ok = pdf_page(&P, L.page) == 0;
+    if (L.page)
+        SDL_FreeSurface(L.page);
+    if (ok) {
+        P.off[2] = ftell(P.f);
+        fputs("2 0 obj\n<< /Type /Pages /Kids [", P.f);
+        for (int i = 0; i < P.npages; i++)
+            fprintf(P.f, "%s%d 0 R", i ? " " : "", P.pages[i]);
+        fprintf(P.f, "] /Count %d >>\nendobj\n", P.npages);
+        int info = pdf_obj(&P);
+        fputs("<< /Title ", P.f);
+        pdf_utf16(P.f, title);
+        fputs(" /Producer (HieroOCR) >>\nendobj\n", P.f);
+        long xref = ftell(P.f);
+        fprintf(P.f, "xref\n0 %d\n0000000000 65535 f \n", P.nobj + 1);
+        for (int i = 1; i <= P.nobj; i++)
+            fprintf(P.f, "%010ld 00000 n \n", P.off[i]);
+        fprintf(P.f, "trailer\n<< /Size %d /Root 1 0 R /Info %d 0 R >>\nstartxref\n%ld\n%%%%EOF\n", P.nobj + 1, info, xref);
+    }
+    if (fclose(P.f) != 0)
+        ok = 0;
+    fontset_close(&L.title); fontset_close(&L.note); fontset_close(&L.h2); fontset_close(&L.tr);
+    fontset_close(&L.trad); fontset_close(&L.sup); fontset_close(&L.src);
+    if (!ok || !num) {
+        remove(tmp);
+        return -1;
+    }
+    remove(path);
     if (rename(tmp, path) != 0)
         return -1;
     if (nlines)

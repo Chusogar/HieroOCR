@@ -52,6 +52,14 @@ else
     curl -fsSL -o "$OUT/datos/$FUENTE" \
         "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansEgyptianHieroglyphs/hinted/ttf/$FUENTE"
 fi
+# DejaVu Sans: la plantilla en PDF la usa para la transliteración (ꜣ, ꜥ, ḥ, ḫ, ẖ...)
+if [ -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]; then
+    cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf "$OUT/datos/"
+else
+    baja https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip dejavu.zip
+    unzip -q -o -j "$DEP/dejavu.zip" dejavu-fonts-ttf-2.37/ttf/DejaVuSans.ttf -d "$OUT/datos"
+fi
+[ -f /usr/share/doc/fonts-dejavu-core/copyright ] && cp /usr/share/doc/fonts-dejavu-core/copyright "$OUT/licencias/DejaVu.txt"
 cp "$DEP/SDL2-$SDL/LICENSE.txt" "$OUT/licencias/SDL2.txt"
 cp "$DEP/SDL2_image-$IMG/LICENSE.txt" "$OUT/licencias/SDL2_image.txt"
 cp "$DEP/SDL2_ttf-$TTF/LICENSE.txt" "$OUT/licencias/SDL2_ttf.txt"

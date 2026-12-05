@@ -258,14 +258,15 @@ public class HieroActivity extends SDLActivity {
         });
     }
 
-    /** Comparte un proyecto .hieroocr o una plantilla .html (para guardarlo en Archivos, Drive, enviarlo...). */
+    /** Comparte un proyecto .hieroocr o una plantilla .html o .pdf (para guardarlo en Archivos, Drive, enviarlo...). */
     public static void shareFile(String path) {
         if (self == null)
             return;
         self.runOnUiThread(() -> {
-            boolean html = path.toLowerCase(java.util.Locale.ROOT).endsWith(".html");
+            String low = path.toLowerCase(java.util.Locale.ROOT);
+            boolean pdf = low.endsWith(".pdf"), html = pdf || low.endsWith(".html");   // html: una plantilla
             Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType(html ? "text/html" : "application/octet-stream");
+            i.setType(pdf ? "application/pdf" : html ? "text/html" : "application/octet-stream");
             i.putExtra(Intent.EXTRA_SUBJECT, html ? "Plantilla de lectura de HieroOCR" : "Proyecto de HieroOCR");
             try {
                 Uri uri = FileProvider.getUriForFile(self, self.getPackageName() + ".archivos", new File(path));

@@ -295,6 +295,7 @@ void page_map_components(Page *p);   /* tinta -> signos, tras poner signos guard
 
 /* plantilla.c: plantilla de lectura en HTML (imagen, transliteración, palabras, traducción) */
 int  plantilla_html(const Doc *d, const Options *o, const char *path, const char *title, int *nlines);
+int  plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *title, int *nlines);
 
 /* gui.c */
 int      gui_run(Doc *doc, Options *o, TemplateSet *ts);
