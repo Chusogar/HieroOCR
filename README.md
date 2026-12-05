@@ -607,7 +607,7 @@ terminal, sin `-g`, se sigue reconociendo la página entera.)
 | Exportar el MdC de todo el documento (con transliteraciones y traducciones) | S · **Exportar MdC** |
 | Guardar el proyecto (.hieroocr) | G · **Guardar proyecto** |
 | Deshacer / rehacer el último cambio | Ctrl+Z (Cmd+Z) / Ctrl+Y o Ctrl+Mayús+Z · **Deshacer** · **Rehacer** |
-| Plantilla de lectura (HTML para imprimir) | **Exportar plantilla** |
+| Plantilla de lectura (PDF o HTML) | **Exportar plantilla** → **PDF** o **HTML** |
 | Cambiar de página | AvPág / RePág |
 | Zoom / mover / ajustar | rueda o + −, arrastrar o flechas, F |
 | Abrir otro documento | soltar la imagen, el PDF, el texto MdC o el proyecto sobre la ventana |
@@ -692,10 +692,17 @@ reconocer la página, se reconoce otra vez como estaba y se recuperan los signos
 traducciones de antes. Lo aprendido con *Aprender* (las plantillas guardadas) no se
 deshace, y el historial empieza de cero al abrir otro documento.
 
-**Exportar plantilla** (en el móvil, **Compartir plantilla**) escribe, junto al MdC, un
-archivo `…-plantilla.html` para abrir en el navegador e imprimir o guardar en PDF, al
-estilo de los cuadernos de lectura de estelas: cada renglón reconocido es un recuadro
-con **cuatro bandas**:
+**Exportar plantilla** (en el móvil, **Compartir plantilla**) pregunta el formato y
+escribe, junto al MdC, la plantilla de lectura al estilo de los cuadernos de lectura de
+estelas:
+
+- **PDF** (`…-plantilla.pdf`): A4, listo para imprimir. Se dibuja en la propia
+  aplicación a 200 ppp, sin pérdida, y con DejaVu Sans (incluida en Windows, macOS,
+  iOS y Android), que tiene los caracteres de la transliteración (ꜣ, ꜥ, ḥ, ḫ, ẖ…).
+- **HTML** (`…-plantilla.html`): para abrir en el navegador; el texto se puede copiar
+  y se imprime o guarda en PDF desde el navegador.
+
+Cada renglón reconocido es un recuadro con **cuatro bandas**:
 
 1. la imagen del renglón, recortada de la zona (con el papel en blanco);
 2. la transliteración, palabra a palabra (con el número de renglón);

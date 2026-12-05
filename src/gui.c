@@ -40,7 +40,7 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -137,6 +137,7 @@ typedef struct {
     Snap          undo[MAXUNDO], redo[MAXUNDO];
     int           nundo, nredo;
     int           hist_skip;              /* lo que acaba de pasar es deshacer o rehacer */
+    int           tpl_pick;               /* eligiendo el formato de la plantilla (HTML o PDF) */
     unsigned      docgen;                 /* cambia al abrir otro documento */
 } Gui;
 
@@ -502,7 +503,12 @@ static int toolbar(Gui *g, int ww, int draw)
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
         b[n++] = (BtnSpec){g->mobile ? "Compartir proyecto" : "Guardar proyecto", A_SAVE_PROJ, B_NORMAL};
         b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Exportar MdC", A_SAVE, B_NORMAL};
-        b[n++] = (BtnSpec){g->mobile ? "Compartir plantilla" : "Exportar plantilla", A_TEMPLATE, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? "Compartir plantilla" : "Exportar plantilla", A_TEMPLATE,
+                           g->tpl_pick ? B_ON : B_NORMAL};
+        if (g->tpl_pick) {
+            b[n++] = (BtnSpec){"PDF", A_TEMPLATE_PDF, B_PRIMARY};
+            b[n++] = (BtnSpec){"HTML", A_TEMPLATE_HTML, B_PRIMARY};
+        }
     }
     int pad = U(6), top = g->inset_top;
     int h = n ? flow_buttons(g, pad, pad + top, ww - 2 * pad, b, n, 0) + 2 * pad + top : top;
@@ -2067,7 +2073,7 @@ static void save_project(Gui *g)
 
 /* Plantilla de lectura (HTML) junto al MdC: por renglón, la imagen, la
  * transliteración, la traducción de cada palabra y la del renglón. */
-static void save_template(Gui *g)
+static void save_template(Gui *g, int pdf)
 {
     if (!has_doc(g))
         return;
@@ -2077,7 +2083,7 @@ static void save_template(Gui *g)
     if (bs && (!sl || bs > sl))
         sl = bs;
     int keep = dot && (!sl || dot > sl) ? (int)(dot - mdc) : (int)strlen(mdc);
-    snprintf(path, sizeof path, "%.*s-plantilla.html", keep, mdc);
+    snprintf(path, sizeof path, "%.*s-plantilla.%s", keep, mdc, pdf ? "pdf" : "html");
     /* título: el nombre del proyecto o de la primera página, sin carpeta ni extensión */
     const char *src = g->doc->src[0] ? g->doc->src : g->doc->pages[0].path;
     const char *b = src, *s1 = strrchr(src, '/'), *s2 = strrchr(src, '\\');
@@ -2101,12 +2107,15 @@ static void save_template(Gui *g)
         snprintf(g->status, sizeof g->status, "No hay nada reconocido: marca antes una zona con «Zona».");
         return;
     }
-    if (plantilla_html(g->doc, g->o, path, title, &n) != 0) {
-        snprintf(g->status, sizeof g->status, "No se puede escribir la plantilla en %.400s", path);
+    if ((pdf ? plantilla_pdf : plantilla_html)(g->doc, g->o, path, title, &n) != 0) {
+        snprintf(g->status, sizeof g->status, "No se puede escribir la plantilla en %.150s", path);
         return;
     }
-    snprintf(g->status, sizeof g->status, "Plantilla guardada en %.140s (%d renglones). Ábrela en el navegador "
-             "para imprimirla o guardarla en PDF.", path, n);
+    if (pdf)
+        snprintf(g->status, sizeof g->status, "Plantilla en PDF guardada en %.150s (%d renglones).", path, n);
+    else
+        snprintf(g->status, sizeof g->status, "Plantilla guardada en %.140s (%d renglones). Ábrela en el navegador "
+                 "para imprimirla o guardarla en PDF.", path, n);
     platform_share(path, NULL);
 }
 
@@ -2271,7 +2280,17 @@ static void do_action(Gui *g, int a)
     case A_MODEL_RESET: reset_user_model(g); break;
     case A_UNDO: undo_redo(g, 0); break;
     case A_REDO: undo_redo(g, 1); break;
-    case A_TEMPLATE: save_template(g); break;
+    case A_TEMPLATE:
+        g->tpl_pick = !g->tpl_pick;
+        snprintf(g->status, sizeof g->status, "%s", g->tpl_pick
+                 ? "Plantilla de lectura: elige PDF (A4, listo para imprimir) o HTML (para abrir en el navegador)."
+                 : "Plantilla cancelada.");
+        break;
+    case A_TEMPLATE_HTML:
+    case A_TEMPLATE_PDF:
+        g->tpl_pick = 0;
+        save_template(g, a == A_TEMPLATE_PDF);
+        break;
     case A_CAMERA: platform_take_photo(); break;
     case A_CORPUS:
         if (g->picker) {
@@ -4376,7 +4395,8 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 static const struct { const char *n; int a; } tab[] = {
                     {"borrar", A_DELETE}, {"unir", A_MERGE}, {"deshacer", A_UNDO}, {"rehacer", A_REDO},
                     {"quitar-zona", A_ZONE_DEL}, {"toda", A_ZONE_ALL}, {"sentido", A_DIR},
-                    {"quitar-traduccion", A_ANNOT_DEL}, {"plantilla", A_TEMPLATE}, {"candidato", A_CAND + 1}};
+                    {"quitar-traduccion", A_ANNOT_DEL}, {"plantilla", A_TEMPLATE_HTML}, {"plantilla-pdf", A_TEMPLATE_PDF},
+                    {"candidato", A_CAND + 1}};
                 char cp[512], *sv = NULL;
                 snprintf(cp, sizeof cp, "%s", pa);
                 for (char *t = strtok_r(cp, ",", &sv); t; t = strtok_r(NULL, ",", &sv)) {

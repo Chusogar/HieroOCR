@@ -17,7 +17,8 @@ rm -rf "$APP" && cp -R "$B/HieroOCR.app" "$APP"
 R=$APP/Contents/Resources
 mkdir -p "$R/datos" "$R/licencias"
 cp deps/datos/* "$R/datos/"
-rm -f "$R/datos/DejaVuSans.ttf"   # (en macOS la interfaz usa Arial del sistema)
+# (DejaVuSans.ttf se queda: la interfaz usa Arial, pero la plantilla en PDF la usa
+#  para la transliteración, que Arial no tiene completa)
 # el icono
 IS=build-macos/HieroOCR.iconset
 rm -rf "$IS" && mkdir -p "$IS"
