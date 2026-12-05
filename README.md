@@ -507,6 +507,9 @@ Windows de GitHub con un PDF, una búsqueda y una captura de la interfaz, compil
 APK y adjunta también los binarios de macOS e iOS que el flujo *Apple* ha dejado en la
 rama `apple-ci`, si salen del mismo código. Las notas salen de `.github/notas-release.md`.
 
+**Privacidad:** HieroOCR no recoge ni envía ningún dato; todo se hace en el dispositivo.
+Véase la [política de privacidad](PRIVACIDAD.md).
+
 ## Compilar
 
 Dependencias: SDL2, SDL2_image, SDL2_ttf, `pkg-config`, un compilador C11 y, para los
