@@ -265,7 +265,7 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
         const Page *p = &d->pages[pi];
         if (!p->processed)
             continue;
-        if (npag > 1 || d->np > 1)
+        if ((npag > 1 || d->np > 1) && !d->title[0])
             fprintf(f, "<h2>Página %d</h2>\n", p->pageno);
         for (int l = 0; l < p->nlines; l++) {
             if (!line_has_signs(p, l))
@@ -837,7 +837,7 @@ int plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *
         const Page *p = &d->pages[pi];
         if (!p->processed)
             continue;
-        int head = npag > 1 || d->np > 1;
+        int head = (npag > 1 || d->np > 1) && !d->title[0];
         for (int l = 0; ok && l < p->nlines; l++) {
             if (!line_has_signs(p, l))
                 continue;

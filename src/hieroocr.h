@@ -156,6 +156,7 @@ typedef struct {
     int   np;
     char  tmpdir[512];
     char  src[1024];            /* proyecto (.hieroocr) del que viene, si es el caso */
+    char  title[256];           /* nombre del texto (si se ha hecho a partir de un texto en MdC) */
 } Doc;
 
 /* Petición que llega a la interfaz desde fuera (selector de archivos, cámara...). */
@@ -309,6 +310,8 @@ const char *app_user_model(void);       /* modelo propio del escritorio (o NULL)
 int  app_has_user_model(void);
 int  process_page(Page *p, const Options *o, const TemplateSet *ts);
 int  doc_from_files(Doc *d, char **files, int n, int photo, int numbered);
+int  doc_from_mdc(Doc *d, const Options *o, const TemplateSet *ts, char **lines, int n, const char *title,
+                 void (*progress)(void *ud, int i, int n), void *ud);
 int  doc_open(Doc *d, const char *input, const Options *o);
 void doc_free(Doc *d);
 int  doc_to_mdc(Doc *d, const Options *o, const TemplateSet *ts, Str *out);

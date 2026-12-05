@@ -40,7 +40,7 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF, A_READ_PAGE,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -1417,6 +1417,16 @@ static int sel_has(Gui *g, int gi)
 
 static void sel_single(Gui *g, int gi)
 {
+    Page *p = cur_page(g);
+    if (p && gi >= 0 && gi < p->ng && p->g[gi].ncand == 0 && p->g[gi].manual && p->g[gi].code[0]) {
+        /* signos de un texto abierto como página: los candidatos se calculan al elegirlos */
+        char keep[CODE_LEN];
+        memcpy(keep, p->g[gi].code, CODE_LEN);
+        classify_glyph(p, gi, g->ts);
+        memcpy(p->g[gi].code, keep, CODE_LEN);
+        p->g[gi].manual = 1;
+        p->g[gi].score = 0;
+    }
     g->sel = gi;
     g->nmsel = gi >= 0;
     g->msel[0] = gi;
@@ -2098,6 +2108,8 @@ static void save_template(Gui *g, int pdf)
         snprintf(title, sizeof title, "Plantilla de lectura");
     if (!title[0] || !strncmp(title, "pagina-", 7) || !strncmp(title, "p-", 2))
         snprintf(title, sizeof title, "Plantilla de lectura");
+    if (g->doc->title[0])   /* un texto del corpus o un archivo MdC abierto como página */
+        snprintf(title, sizeof title, "%s", g->doc->title);
     render(g, "Generando la plantilla...");
     int n = 0;
     int np = 0;
@@ -2117,6 +2129,46 @@ static void save_template(Gui *g, int pdf)
         snprintf(g->status, sizeof g->status, "Plantilla guardada en %.140s (%d renglones). Ábrela en el navegador "
                  "para imprimirla o guardarla en PDF.", path, n);
     platform_share(path, NULL);
+}
+
+static void text_page_progress(void *ud, int i, int n)
+{
+    char msg[96];
+    snprintf(msg, sizeof msg, "Preparando el texto como página: %d de %d...", i + 1, n);
+    render((Gui *)ud, msg);
+}
+
+/* El texto del lector pasa a ser el documento abierto: una o varias páginas con
+ * sus signos dibujados y los códigos ya puestos. */
+static void reader_to_page(Gui *g)
+{
+    if (!g->nrl || !g->doc)
+        return;
+    char **lines = malloc(sizeof(char *) * (size_t)g->nrl);
+    if (!lines)
+        return;
+    for (int i = 0; i < g->nrl; i++)
+        lines[i] = (char *)(g->rl[i].mdc ? g->rl[i].mdc : "");
+    char title[300];
+    snprintf(title, sizeof title, "%s", g->rtitle);
+    Doc nd;
+    render(g, "Preparando el texto como página...");
+    int r = doc_from_mdc(&nd, g->o, g->ts, lines, g->nrl, title, text_page_progress, g);
+    free(lines);
+    if (r != 0) {
+        snprintf(g->status, sizeof g->status, "No se ha podido convertir el texto en página.");
+        return;
+    }
+    int ng = 0;
+    for (int i = 0; i < nd.np; i++)
+        ng += nd.pages[i].ng;
+    corpus_close(g);
+    g->o->dir = DIR_LTR;
+    g->o->layout = LAYOUT_ROWS;
+    replace_doc(g, &nd);
+    snprintf(g->status, sizeof g->status, "%.120s como página: %d %s, %d signos con su código. Ya puedes usar "
+             "Rodear, Palabras, poner traducciones, Exportar plantilla...", title, nd.np,
+             nd.np == 1 ? "página" : "páginas", ng);
 }
 
 static void project_progress(void *ud, int i, int n)
@@ -2280,6 +2332,7 @@ static void do_action(Gui *g, int a)
     case A_MODEL_RESET: reset_user_model(g); break;
     case A_UNDO: undo_redo(g, 0); break;
     case A_REDO: undo_redo(g, 1); break;
+    case A_READ_PAGE: reader_to_page(g); break;
     case A_TEMPLATE:
         g->tpl_pick = !g->tpl_pick;
         snprintf(g->status, sizeof g->status, "%s", g->tpl_pick
@@ -3868,12 +3921,14 @@ static void draw_reader(Gui *g, int ww, int y0, int y1)
         snprintf(line, sizeof line, "Texto en MdC · %d renglones%s", g->nrl,
                  g->runk ? " · los códigos que no se reconocen salen como ?" : "");
     y += draw_wrapped(g, g->small, pad, y, line, grey, maxw, 2, 1) + U(4);
-    BtnSpec b[4];
+    BtnSpec b[5];
     int nb = 0;
     if (g->rtext >= 0)
         b[nb++] = (BtnSpec){"< Textos", A_READ_BACK, B_NORMAL};
     if (dict_loaded())
         b[nb++] = (BtnSpec){"Palabras", A_RWORDS, g->rwords ? B_ON : B_NORMAL};
+    if (g->o->font && g->nrl > 0)   /* Zona, Rodear, traducciones, plantilla... como en una página */
+        b[nb++] = (BtnSpec){"Abrir como página", A_READ_PAGE, B_PRIMARY};
     b[nb++] = (BtnSpec){"Cerrar", A_CORPUS_CLOSE, B_NORMAL};
     y += flow_buttons(g, pad, y, maxw, b, nb, 1) + U(6);
 
@@ -4293,6 +4348,8 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 }
                 if (tt)
                     reader_open_corpus(g, atoi(tt), -1);
+                if (getenv("HIEROOCR_PRUEBA_TEXTO_PAGINA"))   /* «Abrir como página» */
+                    reader_to_page(g);
                 if (getenv("HIEROOCR_PRUEBA_PALABRAS"))
                     g->rwords = 1;
                 if (tq && g->nrl > 0) {   /* «L,K,N»: N signos del renglón L desde el K */
