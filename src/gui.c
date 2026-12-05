@@ -40,14 +40,14 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
 };
 static int annot_at(Page *p, int gi);
 
-enum { B_NORMAL, B_PRIMARY, B_ON, B_LABEL };
+enum { B_NORMAL, B_PRIMARY, B_ON, B_LABEL, B_OFF };
 
 typedef struct { char key[CODE_LEN + 4]; SDL_Texture *t; int w, h; SDL_Rect src; } CacheEntry;
 typedef struct { SDL_Rect r; int action; } Button;
@@ -60,6 +60,10 @@ typedef struct {
     char *own;                  /* MdC leído de un archivo (si no, es del corpus) */
     int   hc, hw, hwords;       /* alto calculado, para qué ancho y con o sin palabras */
 } RLine;
+
+/* Estado editable de una página, para deshacer y rehacer. */
+typedef struct { int page; size_t n; unsigned char *b; } Snap;
+#define MAXUNDO 40
 
 typedef struct {
     SDL_Window   *win;
@@ -129,6 +133,11 @@ typedef struct {
     char          rd_text[1200], rd_word[400];
     CacheEntry    cache[NCACHE];
     int           ncache;
+    /* deshacer / rehacer */
+    Snap          undo[MAXUNDO], redo[MAXUNDO];
+    int           nundo, nredo;
+    int           hist_skip;              /* lo que acaba de pasar es deshacer o rehacer */
+    unsigned      docgen;                 /* cambia al abrir otro documento */
 } Gui;
 
 static Uint32 g_event_type = (Uint32)-1;
@@ -380,6 +389,9 @@ static void draw_button(Gui *g, SDL_Rect r, const char *label, int style)
         set_rgb(g, 205, 232, 205);
     } else if (style == B_LABEL) {
         set_rgb(g, 236, 234, 228);
+    } else if (style == B_OFF) {   /* no se puede usar ahora (p. ej. nada que deshacer) */
+        set_rgb(g, 244, 243, 239);
+        fg = (SDL_Color){160, 160, 160, 255};
     } else {
         set_rgb(g, 252, 251, 248);
     }
@@ -441,7 +453,7 @@ static int flow_buttons(Gui *g, int x0, int y0, int maxw, const BtnSpec *b, int 
 
 static int toolbar(Gui *g, int ww, int draw)
 {
-    BtnSpec b[20];
+    BtnSpec b[28];
     int n = 0;
     char pg[48], sdir[48];
     if (g->can_open)
@@ -464,6 +476,8 @@ static int toolbar(Gui *g, int ww, int draw)
             b[n++] = (BtnSpec){pg, A_NONE, B_LABEL};
             b[n++] = (BtnSpec){">", A_NEXT_PAGE, B_NORMAL};
         }
+        b[n++] = (BtnSpec){"Deshacer", A_UNDO, g->nundo ? B_NORMAL : B_OFF};
+        b[n++] = (BtnSpec){"Rehacer", A_REDO, g->nredo ? B_NORMAL : B_OFF};
         b[n++] = (BtnSpec){"Ajustar", A_FIT, B_NORMAL};
         Page *cp = cur_page(g);
         int nrtl = 0;
@@ -488,6 +502,7 @@ static int toolbar(Gui *g, int ww, int draw)
         b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
         b[n++] = (BtnSpec){g->mobile ? "Compartir proyecto" : "Guardar proyecto", A_SAVE_PROJ, B_NORMAL};
         b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Exportar MdC", A_SAVE, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? "Compartir plantilla" : "Exportar plantilla", A_TEMPLATE, B_NORMAL};
     }
     int pad = U(6), top = g->inset_top;
     int h = n ? flow_buttons(g, pad, pad + top, ww - 2 * pad, b, n, 0) + 2 * pad + top : top;
@@ -988,9 +1003,13 @@ static int load_page(Gui *g, int i)
     return 0;
 }
 
+static void hist_clear(Gui *g);
+
 /* Sustituye el documento abierto por otro. */
 static void replace_doc(Gui *g, Doc *nd)
 {
+    hist_clear(g);
+    g->docgen++;
     doc_free(g->doc);
     *g->doc = *nd;
     g->cur = 0;
@@ -1022,6 +1041,260 @@ static void reprocess(Gui *g)
     page_free(p);
     p->processed = 0;
     load_page(g, g->cur);
+}
+
+/* ---------- deshacer / rehacer ----------
+ * Antes de cada pulsación, clic o tecla se guarda el estado editable de la página
+ * actual (renglones, signos y sus códigos, traducciones puestas, zona y opciones
+ * de lectura); si al terminar ha cambiado, esa copia es un paso que se puede
+ * deshacer. La tinta (imagen, componentes) no se copia: si el paso cambia la
+ * zona o las opciones, al deshacerlo se vuelve a reconocer la página como estaba
+ * y se ponen encima los signos guardados. */
+
+typedef struct { unsigned char *b; size_t n, cap; } Buf;
+
+static void bput(Buf *b, const void *p, size_t n)
+{
+    if (!b->b && b->cap == (size_t)-1)
+        return;
+    if (b->n + n > b->cap) {
+        size_t c = b->cap ? b->cap : 4096;
+        while (c < b->n + n)
+            c *= 2;
+        unsigned char *nb = realloc(b->b, c);
+        if (!nb) {
+            free(b->b);
+            b->b = NULL;
+            b->cap = (size_t)-1;
+            return;
+        }
+        b->b = nb;
+        b->cap = c;
+    }
+    if (n)
+        memcpy(b->b + b->n, p, n);
+    b->n += n;
+}
+
+typedef struct {
+    int dir, layout, kind, processed;
+    Rect roi, zone;
+    float skew, skew_cx, skew_cy, line_h;
+    int insc, inverted, nlines, ng, nan, nul, ncomp;
+} SnapHead;
+
+static int snap_take(Gui *g, int pi, Snap *sn)
+{
+    memset(sn, 0, sizeof *sn);
+    if (!g->doc || pi < 0 || pi >= g->doc->np)
+        return -1;
+    const Page *p = &g->doc->pages[pi];
+    SnapHead h;
+    memset(&h, 0, sizeof h);
+    h.dir = g->o->dir;
+    h.layout = g->o->layout;
+    h.kind = g->o->kind;
+    h.processed = p->processed;
+    h.roi = p->roi;
+    if (p->processed) {
+        h.zone = p->zone;
+        h.skew = p->skew;
+        h.skew_cx = p->skew_cx;
+        h.skew_cy = p->skew_cy;
+        h.line_h = p->line_h;
+        h.insc = p->insc;
+        h.inverted = p->inverted;
+        h.nlines = p->nlines;
+        h.ng = p->ng;
+        h.nan = p->nan;
+        h.nul = p->nul;
+        h.ncomp = p->comp_glyph ? p->ncomp : 0;
+    }
+    Buf b = {0};
+    bput(&b, &h, sizeof h);
+    if (p->processed) {
+        bput(&b, p->lines, sizeof(Line) * (size_t)h.nlines);
+        bput(&b, p->g, sizeof(Glyph) * (size_t)h.ng);
+        bput(&b, p->an, sizeof(Annot) * (size_t)h.nan);
+        bput(&b, p->ul, sizeof(Underline) * (size_t)h.nul);
+        bput(&b, p->comp_glyph, sizeof(int) * (size_t)h.ncomp);
+    }
+    if (!b.b)
+        return -1;
+    sn->page = pi;
+    sn->b = b.b;
+    sn->n = b.n;
+    return 0;
+}
+
+static void snap_free(Snap *sn)
+{
+    free(sn->b);
+    sn->b = NULL;
+    sn->n = 0;
+}
+
+static void hist_clear(Gui *g)
+{
+    for (int i = 0; i < g->nundo; i++)
+        snap_free(&g->undo[i]);
+    for (int i = 0; i < g->nredo; i++)
+        snap_free(&g->redo[i]);
+    g->nundo = g->nredo = 0;
+}
+
+static void hist_push(Snap *st, int *n, Snap *sn)
+{
+    if (*n == MAXUNDO) {   /* se olvida el paso más antiguo */
+        snap_free(&st[0]);
+        memmove(st, st + 1, sizeof(Snap) * (MAXUNDO - 1));
+        (*n)--;
+    }
+    st[(*n)++] = *sn;
+}
+
+/* Copia de la página actual antes de algo que puede cambiarla. */
+static int hist_begin(Gui *g, Snap *before, unsigned *gen)
+{
+    *gen = g->docgen;
+    g->hist_skip = 0;
+    if (!has_doc(g))
+        return -1;
+    return snap_take(g, g->cur, before);
+}
+
+/* Si la página ha cambiado, «before» pasa a ser un paso que se puede deshacer. */
+static void hist_end(Gui *g, Snap *before, unsigned gen)
+{
+    if (!before->b)
+        return;
+    if (g->hist_skip || gen != g->docgen) {
+        snap_free(before);
+        return;
+    }
+    Snap after;
+    if (snap_take(g, before->page, &after) != 0) {
+        snap_free(before);
+        return;
+    }
+    int changed = after.n != before->n || memcmp(after.b, before->b, after.n) != 0;
+    snap_free(&after);
+    if (!changed) {
+        snap_free(before);
+        return;
+    }
+    hist_push(g->undo, &g->nundo, before);
+    for (int i = 0; i < g->nredo; i++)
+        snap_free(&g->redo[i]);
+    g->nredo = 0;
+}
+
+static void *dup_bytes(const unsigned char *src, size_t n)
+{
+    void *d = malloc(n ? n : 1);
+    if (d && n)
+        memcpy(d, src, n);
+    return d;
+}
+
+/* Vuelve a poner la página como estaba en sn. */
+static int snap_apply(Gui *g, const Snap *sn)
+{
+    if (!g->doc || sn->page < 0 || sn->page >= g->doc->np || sn->n < sizeof(SnapHead))
+        return -1;
+    Page *p = &g->doc->pages[sn->page];
+    SnapHead h;
+    memcpy(&h, sn->b, sizeof h);
+    const unsigned char *q = sn->b + sizeof h;
+
+    sel_single(g, -1);
+    g->multi = g->rdrag = 0;
+    g->marking = g->sdrag = 0;
+    g->zoning = g->zdrag = 0;
+    g->lasso = g->ldrag = 0;
+    g->editing = 0;
+    g->nchip = g->nwseg = 0;
+    g->rd_key = 0;
+
+    int same_seg = p->processed == h.processed && memcmp(&p->roi, &h.roi, sizeof h.roi) == 0 &&
+                   g->o->dir == h.dir && g->o->layout == h.layout && g->o->kind == h.kind;
+    g->o->dir = h.dir;
+    g->o->layout = h.layout;
+    g->o->kind = h.kind;
+    if (!same_seg) {   /* otra zona u otras opciones: se reconoce como estaba */
+        page_free(p);
+        p->processed = 0;
+        p->roi = h.roi;
+        if (!h.processed) {
+            gray_free(&p->gray);
+            return load_page(g, sn->page);
+        }
+        if (load_page(g, sn->page) != 0 || !p->processed)
+            return -1;
+    } else if (sn->page != g->cur) {
+        load_page(g, sn->page);
+    }
+    if (!h.processed)
+        return 0;
+
+    Line *lines = dup_bytes(q, sizeof(Line) * (size_t)h.nlines);
+    q += sizeof(Line) * (size_t)h.nlines;
+    Glyph *gs = dup_bytes(q, sizeof(Glyph) * (size_t)h.ng);
+    q += sizeof(Glyph) * (size_t)h.ng;
+    Annot *an = dup_bytes(q, sizeof(Annot) * (size_t)h.nan);
+    q += sizeof(Annot) * (size_t)h.nan;
+    Underline *ul = dup_bytes(q, sizeof(Underline) * (size_t)h.nul);
+    q += sizeof(Underline) * (size_t)h.nul;
+    if (!lines || !gs || !an || !ul) {
+        free(lines);
+        free(gs);
+        free(an);
+        free(ul);
+        return -1;
+    }
+    free(p->lines);
+    p->lines = lines;
+    p->nlines = h.nlines;
+    free(p->g);
+    p->g = gs;
+    p->ng = p->capg = h.ng;
+    free(p->an);
+    p->an = an;
+    p->nan = h.nan;
+    free(p->ul);
+    p->ul = ul;
+    p->nul = p->capul = h.nul;
+    p->zone = h.zone;
+    p->skew = h.skew;
+    p->skew_cx = h.skew_cx;
+    p->skew_cy = h.skew_cy;
+    p->line_h = h.line_h;
+    p->insc = h.insc;
+    p->inverted = h.inverted;
+    if (h.ncomp && h.ncomp == p->ncomp && p->comp_glyph)
+        memcpy(p->comp_glyph, q, sizeof(int) * (size_t)h.ncomp);
+    else
+        page_map_components(p);   /* (la tinta ha salido distinta: se reparte por cajas) */
+    return 0;
+}
+
+static void undo_redo(Gui *g, int redo)
+{
+    Snap *from = redo ? g->redo : g->undo, *to = redo ? g->undo : g->redo;
+    int *nfrom = redo ? &g->nredo : &g->nundo, *nto = redo ? &g->nundo : &g->nredo;
+    g->hist_skip = 1;   /* esto no es un paso nuevo */
+    if (*nfrom == 0) {
+        snprintf(g->status, sizeof g->status, "%s", redo ? "No hay nada que rehacer." : "No hay nada que deshacer.");
+        return;
+    }
+    Snap sn = from[--*nfrom], now;
+    if (snap_take(g, sn.page, &now) == 0)
+        hist_push(to, nto, &now);
+    int ok = snap_apply(g, &sn) == 0;
+    snap_free(&sn);
+    snprintf(g->status, sizeof g->status, "%s%s", redo ? "Rehecho" : "Deshecho",
+             !ok ? ", pero la página no se ha podido reconstruir del todo." :
+             *nfrom ? "." : redo ? ". No queda nada que rehacer." : ". No queda nada que deshacer.");
 }
 
 /* Rectángulo marcado en pantalla -> zona en la imagen original (deshace el
@@ -1792,6 +2065,51 @@ static void save_project(Gui *g)
     platform_share(path, NULL);
 }
 
+/* Plantilla de lectura (HTML) junto al MdC: por renglón, la imagen, la
+ * transliteración, la traducción de cada palabra y la del renglón. */
+static void save_template(Gui *g)
+{
+    if (!has_doc(g))
+        return;
+    const char *mdc = platform_mdc_path(g->o);
+    char path[1100], title[300];
+    const char *dot = strrchr(mdc, '.'), *sl = strrchr(mdc, '/'), *bs = strrchr(mdc, '\\');
+    if (bs && (!sl || bs > sl))
+        sl = bs;
+    int keep = dot && (!sl || dot > sl) ? (int)(dot - mdc) : (int)strlen(mdc);
+    snprintf(path, sizeof path, "%.*s-plantilla.html", keep, mdc);
+    /* título: el nombre del proyecto o de la primera página, sin carpeta ni extensión */
+    const char *src = g->doc->src[0] ? g->doc->src : g->doc->pages[0].path;
+    const char *b = src, *s1 = strrchr(src, '/'), *s2 = strrchr(src, '\\');
+    if (s1 && (!s2 || s1 > s2))
+        b = s1 + 1;
+    else if (s2)
+        b = s2 + 1;
+    const char *e = strrchr(b, '.');
+    if (g->doc->src[0] || g->doc->np == 1)
+        snprintf(title, sizeof title, "%.*s", e ? (int)(e - b) : (int)strlen(b), b);
+    else
+        snprintf(title, sizeof title, "Plantilla de lectura");
+    if (!title[0] || !strncmp(title, "pagina-", 7) || !strncmp(title, "p-", 2))
+        snprintf(title, sizeof title, "Plantilla de lectura");
+    render(g, "Generando la plantilla...");
+    int n = 0;
+    int np = 0;
+    for (int i = 0; i < g->doc->np; i++)
+        np += g->doc->pages[i].processed;
+    if (!np) {
+        snprintf(g->status, sizeof g->status, "No hay nada reconocido: marca antes una zona con «Zona».");
+        return;
+    }
+    if (plantilla_html(g->doc, g->o, path, title, &n) != 0) {
+        snprintf(g->status, sizeof g->status, "No se puede escribir la plantilla en %.400s", path);
+        return;
+    }
+    snprintf(g->status, sizeof g->status, "Plantilla guardada en %.140s (%d renglones). Ábrela en el navegador "
+             "para imprimirla o guardarla en PDF.", path, n);
+    platform_share(path, NULL);
+}
+
 static void project_progress(void *ud, int i, int n)
 {
     char msg[96];
@@ -1951,6 +2269,9 @@ static void do_action(Gui *g, int a)
     switch (a) {
     case A_OPEN: platform_pick_file(); break;
     case A_MODEL_RESET: reset_user_model(g); break;
+    case A_UNDO: undo_redo(g, 0); break;
+    case A_REDO: undo_redo(g, 1); break;
+    case A_TEMPLATE: save_template(g); break;
     case A_CAMERA: platform_take_photo(); break;
     case A_CORPUS:
         if (g->picker) {
@@ -2327,6 +2648,13 @@ static void handle_key(Gui *g, SDL_Keysym ks)
     int ww, wh;
     measure(g, &ww, &wh);
     float cy = (g->top_h + wh - g->panel_h) / 2.0f;
+
+    if ((ks.mod & (KMOD_CTRL | KMOD_GUI)) && (ks.sym == SDLK_z || ks.sym == SDLK_y) && has_doc(g) &&
+        !g->picker && !g->editing && !g->sedit && !g->cedit && !(g->corpus_ui && !g->dict_on_top)) {
+        /* Ctrl+Z (Cmd+Z): deshacer; Ctrl+Y o Ctrl+Mayús+Z: rehacer */
+        do_action(g, ks.sym == SDLK_y || (ks.mod & KMOD_SHIFT) ? A_REDO : A_UNDO);
+        return;
+    }
 
     if (g->picker) {   /* lista de Gardiner: se escribe en el filtro */
         size_t n = strlen(g->buf);
@@ -2768,6 +3096,23 @@ static void handle_event(Gui *g, SDL_Event *e)
     default:
         break;
     }
+}
+
+/* Lo que puede cambiar la página (clic, toque, tecla, archivo soltado...) pasa
+ * por aquí para poder deshacerlo. */
+static void handle_event_hist(Gui *g, SDL_Event *e)
+{
+    int t = e->type;
+    if (!(t == SDL_MOUSEBUTTONDOWN || t == SDL_MOUSEBUTTONUP || t == SDL_FINGERDOWN || t == SDL_FINGERUP ||
+          t == SDL_KEYDOWN || t == SDL_DROPFILE || (Uint32)t == gui_event_type()) || !has_doc(g)) {
+        handle_event(g, e);
+        return;
+    }
+    Snap before;
+    unsigned gen;
+    hist_begin(g, &before, &gen);
+    handle_event(g, e);
+    hist_end(g, &before, gen);
 }
 
 /* ---------- dibujo ---------- */
@@ -3868,7 +4213,7 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, 100)) {
             do
-                handle_event(g, &e);
+                handle_event_hist(g, &e);
             while (g->running && SDL_PollEvent(&e));
         }
         if (!g->running)
@@ -4023,6 +4368,36 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                         apply_hit(g, i);
                         break;
                     }
+            }
+            const char *pa = getenv("HIEROOCR_PRUEBA_ACCIONES");   /* «borrar,deshacer,rehacer,...» */
+            static int acciones_hechas;
+            if (pa && !acciones_hechas && cur_page(g) && cur_page(g)->processed) {
+                acciones_hechas = 1;
+                static const struct { const char *n; int a; } tab[] = {
+                    {"borrar", A_DELETE}, {"unir", A_MERGE}, {"deshacer", A_UNDO}, {"rehacer", A_REDO},
+                    {"quitar-zona", A_ZONE_DEL}, {"toda", A_ZONE_ALL}, {"sentido", A_DIR},
+                    {"quitar-traduccion", A_ANNOT_DEL}, {"plantilla", A_TEMPLATE}, {"candidato", A_CAND + 1}};
+                char cp[512], *sv = NULL;
+                snprintf(cp, sizeof cp, "%s", pa);
+                for (char *t = strtok_r(cp, ",", &sv); t; t = strtok_r(NULL, ",", &sv)) {
+                    int a = A_NONE;
+                    for (size_t k = 0; k < sizeof tab / sizeof tab[0]; k++)
+                        if (!strcmp(t, tab[k].n))
+                            a = tab[k].a;
+                    if (g->sel < 0 && cur_page(g) && cur_page(g)->processed)
+                        g->sel = next_glyph(cur_page(g), 0, 1);
+                    Snap before;
+                    unsigned gen;
+                    hist_begin(g, &before, &gen);
+                    do_action(g, a);
+                    hist_end(g, &before, gen);
+                    Page *cp2 = cur_page(g);
+                    int vivos = 0;
+                    for (int i = 0; cp2 && i < cp2->ng; i++)
+                        vivos += cp2->g[i].alive;
+                    fprintf(stderr, "prueba %s: procesada %d, signos %d, traducciones %d, deshacer %d, rehacer %d | %s\n", t,
+                            cp2 ? cp2->processed : -1, vivos, cp2 ? cp2->nan : -1, g->nundo, g->nredo, g->status);
+                }
             }
             const char *gp = getenv("HIEROOCR_PRUEBA_GUARDAR");   /* guardar el proyecto ahí */
             static int guardado;

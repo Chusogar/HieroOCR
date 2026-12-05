@@ -258,22 +258,24 @@ public class HieroActivity extends SDLActivity {
         });
     }
 
-    /** Comparte un proyecto .hieroocr (para guardarlo en Archivos, Drive, enviarlo...). */
+    /** Comparte un proyecto .hieroocr o una plantilla .html (para guardarlo en Archivos, Drive, enviarlo...). */
     public static void shareFile(String path) {
         if (self == null)
             return;
         self.runOnUiThread(() -> {
+            boolean html = path.toLowerCase(java.util.Locale.ROOT).endsWith(".html");
             Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("application/octet-stream");
-            i.putExtra(Intent.EXTRA_SUBJECT, "Proyecto de HieroOCR");
+            i.setType(html ? "text/html" : "application/octet-stream");
+            i.putExtra(Intent.EXTRA_SUBJECT, html ? "Plantilla de lectura de HieroOCR" : "Proyecto de HieroOCR");
             try {
                 Uri uri = FileProvider.getUriForFile(self, self.getPackageName() + ".archivos", new File(path));
                 i.putExtra(Intent.EXTRA_STREAM, uri);
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                self.startActivity(Intent.createChooser(i, "Guardar o compartir el proyecto"));
+                self.startActivity(Intent.createChooser(i, html ? "Abrir, guardar o compartir la plantilla"
+                                                              : "Guardar o compartir el proyecto"));
             } catch (IllegalArgumentException | ActivityNotFoundException e) {
                 Log.w(TAG, "no se puede compartir " + path, e);
-                status("Proyecto guardado en " + path);
+                status((html ? "Plantilla guardada en " : "Proyecto guardado en ") + path);
             }
         });
     }

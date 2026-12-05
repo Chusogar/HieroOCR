@@ -603,6 +603,8 @@ terminal, sin `-g`, se sigue reconociendo la página entera.)
 | Activar o desactivar el aprendizaje | L |
 | Exportar el MdC de todo el documento (con transliteraciones y traducciones) | S · **Exportar MdC** |
 | Guardar el proyecto (.hieroocr) | G · **Guardar proyecto** |
+| Deshacer / rehacer el último cambio | Ctrl+Z (Cmd+Z) / Ctrl+Y o Ctrl+Mayús+Z · **Deshacer** · **Rehacer** |
+| Plantilla de lectura (HTML para imprimir) | **Exportar plantilla** |
 | Cambiar de página | AvPág / RePág |
 | Zoom / mover / ajustar | rueda o + −, arrastrar o flechas, F |
 | Abrir otro documento | soltar la imagen, el PDF, el texto MdC o el proyecto sobre la ventana |
@@ -676,7 +678,31 @@ esos códigos, se escribe en la propia página, bajo los jeroglíficos (a su der
 texto va en columnas), su transliteración en azul y, debajo, su traducción. Una palabra
 nueva sobre los mismos signos sustituye a la anterior, y con un signo de la palabra
 seleccionado se puede quitar con **Quitar la traducción de la página**. Las
-traducciones se pierden si se vuelve a reconocer la página (Zona, Sentido, Texto).
+traducciones se pierden si se vuelve a reconocer la página (Zona, Sentido, Texto),
+aunque eso se puede deshacer.
+
+**Deshacer** y **Rehacer** (Ctrl+Z y Ctrl+Y o Ctrl+Mayús+Z; Cmd en macOS) recorren los
+últimos 40 cambios: códigos escritos o aceptados, signos borrados, unidos o marcados,
+traducciones puestas o quitadas, el sentido de un renglón, y también **Zona**, **Otra
+zona**, **Quitar zona**, **Sentido** y **Texto**. Al deshacer algo que volvió a
+reconocer la página, se reconoce otra vez como estaba y se recuperan los signos y
+traducciones de antes. Lo aprendido con *Aprender* (las plantillas guardadas) no se
+deshace, y el historial empieza de cero al abrir otro documento.
+
+**Exportar plantilla** (en el móvil, **Compartir plantilla**) escribe, junto al MdC, un
+archivo `…-plantilla.html` para abrir en el navegador e imprimir o guardar en PDF, al
+estilo de los cuadernos de lectura de estelas: cada renglón reconocido es un recuadro
+con **cuatro bandas**:
+
+1. la imagen del renglón, recortada de la zona (con el papel en blanco);
+2. la transliteración, palabra a palabra (con el número de renglón);
+3. la traducción de cada palabra, justo debajo de la suya;
+4. la traducción del renglón entero.
+
+Las palabras son las traducciones puestas en la página; en los signos que no cubre
+ninguna se pone la lectura automática del diccionario, en gris. La cuarta banda sale
+del corpus de OpenGlyph cuando el renglón se parece mucho (80 % o más) a uno traducido,
+con su referencia; si no, queda en blanco para escribirla a mano.
 
 Como en hieroglyphs.ai, bajo el signo hay una **barra de búsqueda** con los signos
 seleccionados dibujados: **Buscar** abre el diccionario y el corpus de OpenGlyph con esa
