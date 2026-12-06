@@ -553,13 +553,13 @@ static int cmp_hit(const void *a, const void *b)
     return x->idx - y->idx;
 }
 
-/* Diccionario (exacto, empieza por, contiene) y corpus (renglones que contienen la secuencia). */
+/* Sólo en el diccionario (exacto, empieza por, contiene): los textos se consultan en el lector. */
 int dict_search_signs(const int *q, int m, DictHit *hits, int max, int *ntotal)
 {
     int n = 0, total = 0;
     if (m <= 0)
         return 0;
-    DictHit *all = malloc(sizeof(DictHit) * (size_t)(g_ndic + g_ncor + 1));
+    DictHit *all = malloc(sizeof(DictHit) * (size_t)(g_ndic + 1));
     for (int i = 0; i < g_ndic; i++) {
         const DictEntry *e = &g_dic[i];
         int p = find_seq(e->s, e->n, q, m);
@@ -568,24 +568,9 @@ int dict_search_signs(const int *q, int m, DictHit *hits, int max, int *ntotal)
         int match = (p == 0 && e->n == m) ? 0 : p == 0 ? 1 : 2;
         all[total++] = (DictHit){0, i, match, p};
     }
-    for (int i = 0; i < g_ncor; i++) {
-        const CorpusLine *c = &g_cor[i];
-        int p = find_seq(c->s, c->n, q, m);
-        if (p >= 0)
-            all[total++] = (DictHit){1, i, 0, p};
-    }
     qsort(all, (size_t)total, sizeof(DictHit), cmp_hit);
-    /* reparte el espacio: hasta 3/4 para el diccionario y el resto para el corpus */
-    int nd = 0, nc = 0, maxd = max * 3 / 4;
-    for (int i = 0; i < total; i++)
-        if (all[i].kind == 0) nd++; else nc++;
-    if (nc < max - maxd)
-        maxd = max - nc;
-    for (int i = 0, kd = 0; i < total && n < max; i++) {
-        if (all[i].kind == 0 && kd++ >= maxd)
-            continue;
+    for (int i = 0; i < total && n < max; i++)
         hits[n++] = all[i];
-    }
     free(all);
     if (ntotal)
         *ntotal = total;
@@ -612,7 +597,7 @@ int dict_search_text(const char *q, DictHit *hits, int max, int *ntotal)
     int total = 0, n = 0;
     if (!q[0])
         return 0;
-    DictHit *all = malloc(sizeof(DictHit) * (size_t)(g_ndic + g_ncor + 1));
+    DictHit *all = malloc(sizeof(DictHit) * (size_t)(g_ndic + 1));
     for (int i = 0; i < g_ndic; i++) {
         const DictEntry *e = &g_dic[i];
         int m;
@@ -626,25 +611,9 @@ int dict_search_text(const char *q, DictHit *hits, int max, int *ntotal)
             continue;
         all[total++] = (DictHit){0, i, m, 0};
     }
-    for (int i = 0; i < g_ncor; i++) {
-        const CorpusLine *c = &g_cor[i];
-        int m = word_match(c->tr, q, 0);
-        if (!m)
-            m = word_match(c->trad, q, 1);
-        if (m)
-            all[total++] = (DictHit){1, i, m == 2 ? 0 : 1, 0};
-    }
     qsort(all, (size_t)total, sizeof(DictHit), cmp_hit);
-    int maxd = max * 3 / 4, nc = 0;
-    for (int i = 0; i < total; i++)
-        nc += all[i].kind == 1;
-    if (nc < max - maxd)
-        maxd = max - nc;
-    for (int i = 0, kd = 0; i < total && n < max; i++) {
-        if (all[i].kind == 0 && kd++ >= maxd)
-            continue;
+    for (int i = 0; i < total && n < max; i++)
         hits[n++] = all[i];
-    }
     free(all);
     if (ntotal)
         *ntotal = total;

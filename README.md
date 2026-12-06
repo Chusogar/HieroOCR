@@ -113,8 +113,7 @@ El botón **Textos** abre los **429 textos del corpus de OpenGlyph** (11 374 ren
 los signos dibujados, el MdC, la transliteración y la traducción cuando las hay, y con
 **Palabras** la lectura por palabras del diccionario. Tocar signos los pone en una
 barra de búsqueda (el número del renglón lo elige entero) y **Buscar** los busca en el
-diccionario y en el corpus. Al revés también: en los resultados del diccionario, tocar
-un renglón del corpus abre su texto en ese renglón.
+diccionario.
 
 También se puede abrir un **texto propio en MdC** (`.mdc`, `.gly` o `.txt`, por ejemplo
 exportado de JSesh): con **Abrir**, arrastrándolo a la ventana, «Abrir con» en el móvil
@@ -394,15 +393,14 @@ traducción) y un corpus de 438 textos en MdC. `OpenGlyph/exportar.py` los convi
 ```
 hieroocr --buscar "G17 D21"        # códigos Gardiner (en cualquier orden de mayúsculas)
 hieroocr --buscar "nfr-f:r"        # MdC con códigos fonéticos
-hieroocr --buscar "Htp-di-nsw"     # una fórmula: aparece en el corpus (estela C14)
 hieroocr --buscar "G17 ? D21"      # ? = cualquier signo
 hieroocr --buscar horizon          # transliteración (nfr, Axt) o palabra de la traducción
 ```
 
 Salen primero las palabras del diccionario que coinciden exactamente, luego las que
 empiezan por la secuencia y las que la contienen (ordenadas por frecuencia en el
-corpus), y después los renglones del corpus donde aparece, con su transliteración y
-traducción cuando el texto las trae.
+corpus). La búsqueda es sólo en el diccionario: los textos del corpus se leen con
+**Textos**.
 
 En la **interfaz**, el botón **Diccionario** (tecla D) abre el buscador, con los
 resultados dibujados en jeroglíficos. Al seleccionar un signo, el panel muestra la
@@ -576,7 +574,7 @@ hieroocr [opciones] entrada.(pdf|jpg|png|...|mdc|hieroocr)
   --pagina     trata la imagen como página de libro impresa
   --zona X0,Y0,X1,Y1  reconoce sólo ese rectángulo (en píxeles)
   -B           corrige la iluminación desigual (fotos de páginas, sombras)
-  --buscar Q   busca en el diccionario y el corpus de OpenGlyph
+  --buscar Q   busca en el diccionario de OpenGlyph
   --lectura    añade la lectura de cada renglón (OpenGlyph) al MdC
   --sin-corpus no usa el corpus de OpenGlyph para elegir entre candidatos
   -u           añade ++?+s tras los cuadrados con signos dudosos
