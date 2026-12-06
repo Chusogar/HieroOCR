@@ -72,6 +72,20 @@ void platform_share(const char *path, const char *text)
 
 /* ---------- llamadas de Java a C (desde un hilo de trabajo de Java) ---------- */
 
+/* Textos de la interfaz de Java en el idioma elegido (idioma.c). */
+JNIEXPORT jstring JNICALL Java_org_hieroocr_app_HieroActivity_nativeT(JNIEnv *env, jclass cls, jstring s)
+{
+    (void)cls;
+    if (!s)
+        return NULL;
+    const char *c = (*env)->GetStringUTFChars(env, s, NULL);
+    if (!c)
+        return s;
+    jstring r = (*env)->NewStringUTF(env, T(c));
+    (*env)->ReleaseStringUTFChars(env, s, c);
+    return r;
+}
+
 JNIEXPORT void JNICALL
 Java_org_hieroocr_app_HieroActivity_nativeRequest(JNIEnv *env, jclass cls, jint kind,
                                                   jobjectArray files, jstring msg)

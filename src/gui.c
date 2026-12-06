@@ -40,7 +40,7 @@ enum {
     A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF, A_READ_PAGE,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF, A_READ_PAGE, A_LANG,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -458,57 +458,62 @@ static int toolbar(Gui *g, int ww, int draw)
     int n = 0;
     char pg[48], sdir[48];
     if (g->can_open)
-        b[n++] = (BtnSpec){"Abrir", A_OPEN, B_PRIMARY};
+        b[n++] = (BtnSpec){T("Abrir"), A_OPEN, B_PRIMARY};
     if (g->mobile)
-        b[n++] = (BtnSpec){"Cámara", A_CAMERA, B_PRIMARY};
+        b[n++] = (BtnSpec){T("Cámara"), A_CAMERA, B_PRIMARY};
     if (dict_loaded())
     {
         int dict_on = g->overlay && !g->picker && (!g->corpus_ui || g->dict_on_top);
-        b[n++] = (BtnSpec){"Diccionario", dict_on ? A_DICT_CLOSE : A_DICT, dict_on ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){T("Diccionario"), dict_on ? A_DICT_CLOSE : A_DICT, dict_on ? B_ON : B_NORMAL};
         int txt_on = g->corpus_ui && !g->dict_on_top;
-        b[n++] = (BtnSpec){"Textos", txt_on ? A_CORPUS_CLOSE : A_CORPUS, txt_on ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){T("Textos"), txt_on ? A_CORPUS_CLOSE : A_CORPUS, txt_on ? B_ON : B_NORMAL};
         if (has_doc(g) || g->corpus_ui)
-            b[n++] = (BtnSpec){"Frases y verbos", A_GRAM, g->gram ? B_ON : B_NORMAL};
+            b[n++] = (BtnSpec){T("Frases y verbos"), A_GRAM, g->gram ? B_ON : B_NORMAL};
     }
     if (has_doc(g)) {
         if (g->doc->np > 1) {
-            snprintf(pg, sizeof pg, "Pág. %d (%d/%d)", cur_page(g)->pageno, g->cur + 1, g->doc->np);
+            snprintf(pg, sizeof pg, T("Pág. %d (%d/%d)"), cur_page(g)->pageno, g->cur + 1, g->doc->np);
             b[n++] = (BtnSpec){"<", A_PREV_PAGE, B_NORMAL};
             b[n++] = (BtnSpec){pg, A_NONE, B_LABEL};
             b[n++] = (BtnSpec){">", A_NEXT_PAGE, B_NORMAL};
         }
-        b[n++] = (BtnSpec){"Deshacer", A_UNDO, g->nundo ? B_NORMAL : B_OFF};
-        b[n++] = (BtnSpec){"Rehacer", A_REDO, g->nredo ? B_NORMAL : B_OFF};
-        b[n++] = (BtnSpec){"Ajustar", A_FIT, B_NORMAL};
+        b[n++] = (BtnSpec){T("Deshacer"), A_UNDO, g->nundo ? B_NORMAL : B_OFF};
+        b[n++] = (BtnSpec){T("Rehacer"), A_REDO, g->nredo ? B_NORMAL : B_OFF};
+        b[n++] = (BtnSpec){T("Ajustar"), A_FIT, B_NORMAL};
         Page *cp = cur_page(g);
         int nrtl = 0;
         for (int l = 0; cp && l < cp->nlines; l++)
             nrtl += cp->lines[l].rtl;
         const char *det = cp && cp->nlines ? (2 * nrtl > cp->nlines ? " (<<)" : " (>>)") : "";
-        snprintf(sdir, sizeof sdir, "Sentido: %s%s", g->o->dir == DIR_LTR ? ">>" : g->o->dir == DIR_RTL ? "<<" : "auto",
+        snprintf(sdir, sizeof sdir, T("Sentido: %s%s"), g->o->dir == DIR_LTR ? ">>" : g->o->dir == DIR_RTL ? "<<" : T("auto"),
                  g->o->dir == DIR_AUTO ? det : "");
         b[n++] = (BtnSpec){sdir, A_DIR, g->o->dir != DIR_AUTO ? B_ON : B_NORMAL};
-        b[n++] = (BtnSpec){g->o->layout == LAYOUT_ROWS ? "Texto: renglones"
-                           : g->o->layout == LAYOUT_COLS ? "Texto: columnas" : "Texto: auto",
+        b[n++] = (BtnSpec){g->o->layout == LAYOUT_ROWS ? T("Texto: renglones")
+                           : g->o->layout == LAYOUT_COLS ? T("Texto: columnas") : T("Texto: auto"),
                            A_LAYOUT, g->o->layout != LAYOUT_AUTO ? B_ON : B_NORMAL};
-        b[n++] = (BtnSpec){g->zoning ? "Marca la zona…" : cp && cp->roi.x1 >= 0 ? "Otra zona" : "Zona",
+        b[n++] = (BtnSpec){g->zoning ? T("Marca la zona…") : cp && cp->roi.x1 >= 0 ? T("Otra zona") : T("Zona"),
                            A_ZONE, g->zoning || (cp && !cp->processed) ? B_ON : B_NORMAL};
         if (g->zoning)
-            b[n++] = (BtnSpec){"Toda la página", A_ZONE_ALL, B_NORMAL};
+            b[n++] = (BtnSpec){T("Toda la página"), A_ZONE_ALL, B_NORMAL};
         else if (cp && cp->roi.x1 >= 0)
-            b[n++] = (BtnSpec){"Quitar zona", A_ZONE_DEL, B_NORMAL};
-        b[n++] = (BtnSpec){g->lasso ? "Rodear: sí" : "Rodear", A_LASSO, g->lasso ? B_ON : B_NORMAL};
-        b[n++] = (BtnSpec){g->marking ? "Marca el signo…" : "Marcar signo", A_MARK, g->marking ? B_ON : B_NORMAL};
-        b[n++] = (BtnSpec){g->learn ? "Aprender: sí" : "Aprender: no", A_LEARN, g->learn ? B_ON : B_NORMAL};
-        b[n++] = (BtnSpec){"Reclasificar", A_RECLASS, B_NORMAL};
-        b[n++] = (BtnSpec){g->mobile ? "Compartir proyecto" : "Guardar proyecto", A_SAVE_PROJ, B_NORMAL};
-        b[n++] = (BtnSpec){g->mobile ? "Compartir MdC" : "Exportar MdC", A_SAVE, B_NORMAL};
-        b[n++] = (BtnSpec){g->mobile ? "Compartir plantilla" : "Exportar plantilla", A_TEMPLATE,
+            b[n++] = (BtnSpec){T("Quitar zona"), A_ZONE_DEL, B_NORMAL};
+        b[n++] = (BtnSpec){g->lasso ? T("Rodear: sí") : T("Rodear"), A_LASSO, g->lasso ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){g->marking ? T("Marca el signo…") : T("Marcar signo"), A_MARK, g->marking ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){g->learn ? T("Aprender: sí") : T("Aprender: no"), A_LEARN, g->learn ? B_ON : B_NORMAL};
+        b[n++] = (BtnSpec){T("Reclasificar"), A_RECLASS, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? T("Compartir proyecto") : T("Guardar proyecto"), A_SAVE_PROJ, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? T("Compartir MdC") : T("Exportar MdC"), A_SAVE, B_NORMAL};
+        b[n++] = (BtnSpec){g->mobile ? T("Compartir plantilla") : T("Exportar plantilla"), A_TEMPLATE,
                            g->tpl_pick ? B_ON : B_NORMAL};
         if (g->tpl_pick) {
-            b[n++] = (BtnSpec){"PDF", A_TEMPLATE_PDF, B_PRIMARY};
-            b[n++] = (BtnSpec){"HTML", A_TEMPLATE_HTML, B_PRIMARY};
+            b[n++] = (BtnSpec){T("PDF"), A_TEMPLATE_PDF, B_PRIMARY};
+            b[n++] = (BtnSpec){T("HTML"), A_TEMPLATE_HTML, B_PRIMARY};
         }
+        static char lang_lbl[64];   /* el idioma, también con un documento abierto */
+        snprintf(lang_lbl, sizeof lang_lbl, "%s: %s", T("Idioma"), lang_code(lang_get()));
+        for (char *c = lang_lbl + strlen(lang_lbl) - 2; *c; c++)
+            *c = (char)(*c - 32 * (*c >= 'a' && *c <= 'z'));
+        b[n++] = (BtnSpec){lang_lbl, A_LANG, B_NORMAL};
     }
     int pad = U(6), top = g->inset_top;
     int h = n ? flow_buttons(g, pad, pad + top, ww - 2 * pad, b, n, 0) + 2 * pad + top : top;
@@ -568,22 +573,22 @@ static int query_bar(Gui *g, int x, int y0, int maxw, int draw)
                   maxw - wsig - 2 * padi - U(10));
     y += bh + U(6);
     char lbl[48];
-    snprintf(lbl, sizeof lbl, n > 1 ? "Buscar %d signos" : "Buscar en el diccionario", n);
+    snprintf(lbl, sizeof lbl, n > 1 ? T("Buscar %d signos") : T("Buscar en el diccionario"), n);
     BtnSpec b[5];
     int nb = 0;
     if (dict_loaded())
         b[nb++] = (BtnSpec){lbl, A_SEARCH_SEL, B_PRIMARY};
-    b[nb++] = (BtnSpec){g->multi ? "Varios: sí" : "Varios", A_MULTI, g->multi ? B_ON : B_NORMAL};
-    b[nb++] = (BtnSpec){"Añadir el siguiente", A_EXTEND, B_NORMAL};
+    b[nb++] = (BtnSpec){g->multi ? T("Varios: sí") : T("Varios"), A_MULTI, g->multi ? B_ON : B_NORMAL};
+    b[nb++] = (BtnSpec){T("Añadir el siguiente"), A_EXTEND, B_NORMAL};
     if (n > 1)
-        b[nb++] = (BtnSpec){"Quitar el último", A_SEL_BACK, B_NORMAL};
-    b[nb++] = (BtnSpec){"Limpiar", A_SEL_CLEAR, B_NORMAL};
+        b[nb++] = (BtnSpec){T("Quitar el último"), A_SEL_BACK, B_NORMAL};
+    b[nb++] = (BtnSpec){T("Limpiar"), A_SEL_CLEAR, B_NORMAL};
     y += flow_buttons(g, x, y, maxw, b, nb, draw);
     if (g->multi) {
         y += U(4);
         y += draw_wrapped(g, g->small, x, y,
-                          g->mobile ? "Varios: toca signos para añadirlos o quitarlos, o arrastra un rectángulo sobre ellos."
-                                    : "Varios: haz clic en signos para añadirlos o quitarlos, o arrastra un rectángulo.",
+                          g->mobile ? T("Varios: toca signos para añadirlos o quitarlos, o arrastra un rectángulo sobre ellos.")
+                                    : T("Varios: haz clic en signos para añadirlos o quitarlos, o arrastra un rectángulo."),
                           black, maxw, 2, draw);
     }
     return y - y0;
@@ -638,11 +643,11 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
     int L = p->g[g->sel].line, y = y0;
     const Line *ln = &p->lines[L];
     char lbl[64];
-    snprintf(lbl, sizeof lbl, "%s %d / %d", ln->vertical ? "Columna" : "Renglón", L + 1, p->nlines);
+    snprintf(lbl, sizeof lbl, "%s %d / %d", ln->vertical ? T("Columna") : T("Renglón"), L + 1, p->nlines);
     BtnSpec h[] = {
         {"<", A_LINE_PREV, B_NORMAL}, {lbl, A_NONE, B_LABEL}, {">", A_LINE_NEXT, B_NORMAL},
         {ln->rtl ? "<<" : ">>", A_LINE_DIR, B_NORMAL},
-        {"Palabras", A_WORDS, g->words ? B_ON : B_NORMAL},
+        {T("Palabras"), A_WORDS, g->words ? B_ON : B_NORMAL},
     };
     y += flow_buttons(g, x, y, maxw, h, dict_loaded() ? 5 : 4, draw) + U(6);
 
@@ -707,7 +712,7 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
                 snprintf(trad, sizeof trad, "%.250s", e->trad);
                 cat = e->cat;
                 if (g->gram && cat == GRAM_VERB && strlen(tr) + 10 < sizeof tr)
-                    strcat(tr, "  · verbo");
+                    strcat(tr, T("  · verbo"));
             }
             int on = 0;
             for (int j = start; j < start + len; j++)
@@ -744,8 +749,8 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
         }
         y += rowh + U(4);
         y += draw_wrapped(g, g->small, x, y,
-                          "Palabras: la lectura más frecuente de cada grafía en el diccionario y el corpus de "
-                          "OpenGlyph; es una propuesta, no una traducción. Toca una palabra para seleccionarla.",
+                          T("Palabras: la lectura más frecuente de cada grafía en el diccionario y el corpus de "
+                          "OpenGlyph; es una propuesta, no una traducción. Toca una palabra para seleccionarla."),
                           (SDL_Color){110, 110, 110, 255}, maxw, 3, draw) + U(2);
     }
 
@@ -753,16 +758,16 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
         Str s = {0};
         line_to_mdc(p, L, g->o, &s);
         char line[600];
-        snprintf(line, sizeof line, "MdC: %.580s!", s.s ? s.s : "");
+        snprintf(line, sizeof line, T("MdC: %.580s!"), s.s ? s.s : "");
         free(s.s);
         y += draw_wrapped(g, g->small, x, y, line, blue, maxw, 2, draw) + U(4);
     }
     if (g->gram && dict_loaded())
         y += draw_wrapped(g, g->small, x, y,
-                          "En rojo: una barra marca el inicio de una frase y un círculo, un verbo. Es una "
-                          "aproximación a partir del diccionario de OpenGlyph (palabras de dos o más signos).",
+                          T("En rojo: una barra marca el inicio de una frase y un círculo, un verbo. Es una "
+                          "aproximación a partir del diccionario de OpenGlyph (palabras de dos o más signos)."),
                           (SDL_Color){180, 20, 20, 255}, maxw, 3, draw) + U(4);
-    BtnSpec c[] = {{"Copiar códigos", A_COPY_CODES, B_NORMAL}, {"Copiar Unicode", A_COPY_UNI, B_NORMAL}};
+    BtnSpec c[] = {{T("Copiar códigos"), A_COPY_CODES, B_NORMAL}, {T("Copiar Unicode"), A_COPY_UNI, B_NORMAL}};
     y += flow_buttons(g, x, y, maxw, c, 2, draw);
     (void)black;
     return y - y0;
@@ -782,7 +787,7 @@ static int panel(Gui *g, int ww, int y0, int draw)
         return y + U(6) - y0;
     }
 
-    snprintf(line, sizeof line, "Página %d · %d signos · %s", p->pageno, p->ng, g->status);
+    snprintf(line, sizeof line, T("Página %d · %d signos · %s"), p->pageno, p->ng, g->status);
     y += draw_wrapped(g, g->small, pad, y, line, grey, maxw, 2, draw) + U(4);
 
     if (g->sel >= 0) {
@@ -793,16 +798,16 @@ static int panel(Gui *g, int ww, int y0, int draw)
             snprintf(info, sizeof info, " · %s%s%s%s", si->desc,
                      si->phon[0] ? " [" : "", si->phon, si->phon[0] ? "]" : "");
         int vert = gl->line >= 0 && gl->line < p->nlines && p->lines[gl->line].vertical;
-        snprintf(line, sizeof line, "Signo %d · %s %d · %s%s · puntuación %.3f%s%s",
-                 g->sel, vert ? "columna" : "renglón", gl->line + 1, gl->code[0] ? gl->code : "?", info, gl->score,
-                 gl->manual ? " · corregido" : "", gl->underlined ? " · subrayado" : "");
+        snprintf(line, sizeof line, T("Signo %d · %s %d · %s%s · puntuación %.3f%s%s"),
+                 g->sel, vert ? T("columna") : T("renglón"), gl->line + 1, gl->code[0] ? gl->code : "?", info, gl->score,
+                 gl->manual ? T(" · corregido") : "", gl->underlined ? T(" · subrayado") : "");
         y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, draw) + U(4);
 
         int ai = annot_at(p, g->sel);
         if (ai >= 0) {   /* la traducción puesta en la página para este signo */
-            snprintf(line, sizeof line, "En la página: %s — %s", p->an[ai].tr, p->an[ai].trad);
+            snprintf(line, sizeof line, T("En la página: %s — %s"), p->an[ai].tr, p->an[ai].trad);
             y += draw_wrapped(g, g->small, pad, y, line, (SDL_Color){20, 60, 190, 255}, maxw, 2, draw) + U(4);
-            BtnSpec qa[] = {{"Quitar la traducción de la página", A_ANNOT_DEL, B_NORMAL}};
+            BtnSpec qa[] = {{T("Quitar la traducción de la página"), A_ANNOT_DEL, B_NORMAL}};
             y += flow_buttons(g, pad, y, maxw, qa, 1, draw) + U(6);
         }
         /* barra de búsqueda: los signos seleccionados, dibujados, como en hieroglyphs.ai */
@@ -812,11 +817,11 @@ static int panel(Gui *g, int ww, int y0, int draw)
             const SDL_Color brown = {120, 60, 10, 255};
             update_reading(g);
             if (g->nmsel <= 1 && g->rd_word[0]) {
-                snprintf(line, sizeof line, "Palabra: %s", g->rd_word);
+                snprintf(line, sizeof line, T("Palabra: %s"), g->rd_word);
                 y += draw_wrapped(g, g->ui, pad, y, line, brown, maxw, 2, draw) + U(2);
             }
             if (g->rd_text[0] && !g->words) {
-                snprintf(line, sizeof line, "Lectura: %.400s", g->rd_text);
+                snprintf(line, sizeof line, T("Lectura: %.400s"), g->rd_text);
                 y += draw_wrapped(g, g->small, pad, y, line, brown, maxw, 2, draw) + U(4);
             }
         }
@@ -862,9 +867,9 @@ static int panel(Gui *g, int ww, int y0, int draw)
         y += ch + U(6);
 
         BtnSpec b[] = {
-            {"< Anterior", A_PREV_SIGN, B_NORMAL}, {"Siguiente >", A_NEXT_SIGN, B_NORMAL},
-            {"Escribir código", A_EDIT, B_NORMAL}, {"No es un signo", A_DELETE, B_NORMAL},
-            {"Unir con el siguiente", A_MERGE, B_NORMAL},
+            {T("< Anterior"), A_PREV_SIGN, B_NORMAL}, {T("Siguiente >"), A_NEXT_SIGN, B_NORMAL},
+            {T("Escribir código"), A_EDIT, B_NORMAL}, {T("No es un signo"), A_DELETE, B_NORMAL},
+            {T("Unir con el siguiente"), A_MERGE, B_NORMAL},
         };
         y += flow_buttons(g, pad, y, maxw, b, 5, draw) + U(8);
 
@@ -872,18 +877,18 @@ static int panel(Gui *g, int ww, int y0, int draw)
         y += line_section(g, pad, y, maxw, draw) + U(6);
     } else {
         y += draw_wrapped(g, g->ui, pad, y,
-                          g->mobile ? "Toca un signo para corregirlo o buscarlo en el diccionario. Arrastra para mover "
-                                      "la página y pellizca para ampliarla."
-                                    : "Haz clic en un signo (o pulsa Tab) para seleccionarlo; Ctrl+clic añade otro y "
-                                      "Mayús+clic, un tramo del renglón.",
+                          g->mobile ? T("Toca un signo para corregirlo o buscarlo en el diccionario. Arrastra para mover "
+                                      "la página y pellizca para ampliarla.")
+                                    : T("Haz clic en un signo (o pulsa Tab) para seleccionarlo; Ctrl+clic añade otro y "
+                                      "Mayús+clic, un tramo del renglón."),
                           black, maxw, 2, draw) + U(6);
     }
     if (!g->mobile)
         y += draw_wrapped(g, g->small, pad, y,
-                          "Clic: seleccionar · Tab: siguiente · 1-5: candidato · Intro: escribir código · Supr: borrar · "
+                          T("Clic: seleccionar · Tab: siguiente · 1-5: candidato · Intro: escribir código · Supr: borrar · "
                           "M: unir con el siguiente · R: reclasificar · L: aprendizaje · S: guardar MdC · "
                           "E: ampliar selección · V: varios · B: buscar la selección · D: diccionario · "
-                          "AvPág/RePág: página · rueda/+/-: zoom · F: ajustar · arrastrar: mover · Q: salir",
+                          "AvPág/RePág: página · rueda/+/-: zoom · F: ajustar · arrastrar: mover · Q: salir"),
                           grey, maxw, 3, draw) + U(4);
     return y - y0;
 }
@@ -940,7 +945,7 @@ static int load_page(Gui *g, int i)
             sel_single(g, -1);
         if (!p->gray.px) {
             if (gray_load(p->path, &p->gray) != 0) {
-                snprintf(g->status, sizeof g->status, "No se puede leer la página %d.", p->pageno);
+                snprintf(g->status, sizeof g->status, T("No se puede leer la página %d."), p->pageno);
                 return -1;
             }
             if (p->photo || g->o->flatten)
@@ -950,10 +955,10 @@ static int load_page(Gui *g, int i)
         if (i != g->cur)
             sel_single(g, -1);   /* la selección es de otra página */
         char msg[96];
-        snprintf(msg, sizeof msg, "Reconociendo la página %d...", p->pageno);
+        snprintf(msg, sizeof msg, T("Reconociendo la página %d..."), p->pageno);
         render(g, msg);
         if (process_page(p, g->o, g->ts) != 0) {
-            snprintf(g->status, sizeof g->status, "No se puede leer la página %d.", p->pageno);
+            snprintf(g->status, sizeof g->status, T("No se puede leer la página %d."), p->pageno);
             return -1;
         }
     }
@@ -977,7 +982,7 @@ static int load_page(Gui *g, int i)
     g->tex_h = s->h;
     SDL_FreeSurface(s);
     if (!g->tex) {
-        snprintf(g->status, sizeof g->status, "No se puede mostrar la página: %s", SDL_GetError());
+        snprintf(g->status, sizeof g->status, T("No se puede mostrar la página: %s"), SDL_GetError());
         g->tex_w = g->tex_h = 0;
         return -1;
     }
@@ -990,21 +995,21 @@ static int load_page(Gui *g, int i)
         nrtl += p->lines[l].rtl;
     }
     if (!p->processed) {
-        snprintf(g->status, sizeof g->status, "Sin reconocer: pulsa «Zona» y marca el texto que quieres "
-                 "reconocer (o «Toda la página»).");
+        snprintf(g->status, sizeof g->status, T("Sin reconocer: pulsa «Zona» y marca el texto que quieres "
+                 "reconocer (o «Toda la página»)."));
         fit_page(g);
         return 0;
     }
     char what[96];
     if (ncol && ncol < p->nlines)
-        snprintf(what, sizeof what, "%d renglones y %d columnas", p->nlines - ncol, ncol);
+        snprintf(what, sizeof what, T("%d renglones y %d columnas"), p->nlines - ncol, ncol);
     else if (ncol)
-        snprintf(what, sizeof what, "%d columnas", ncol);
+        snprintf(what, sizeof what, T("%d columnas"), ncol);
     else
-        snprintf(what, sizeof what, "%d renglones", p->nlines);
-    snprintf(g->status, sizeof g->status, "%s reconocidos%s%s.", what,
-             p->nlines && 2 * nrtl > p->nlines ? ", de derecha a izquierda" : "",
-             p->skew != 0 ? " (imagen enderezada)" : "");
+        snprintf(what, sizeof what, T("%d renglones"), p->nlines);
+    snprintf(g->status, sizeof g->status, T("%s reconocidos%s%s."), what,
+             p->nlines && 2 * nrtl > p->nlines ? T(", de derecha a izquierda") : "",
+             p->skew != 0 ? T(" (imagen enderezada)") : "");
     fit_page(g);
     return 0;
 }
@@ -1290,7 +1295,7 @@ static void undo_redo(Gui *g, int redo)
     int *nfrom = redo ? &g->nredo : &g->nundo, *nto = redo ? &g->nundo : &g->nredo;
     g->hist_skip = 1;   /* esto no es un paso nuevo */
     if (*nfrom == 0) {
-        snprintf(g->status, sizeof g->status, "%s", redo ? "No hay nada que rehacer." : "No hay nada que deshacer.");
+        snprintf(g->status, sizeof g->status, "%s", redo ? T("No hay nada que rehacer.") : T("No hay nada que deshacer."));
         return;
     }
     Snap sn = from[--*nfrom], now;
@@ -1298,9 +1303,9 @@ static void undo_redo(Gui *g, int redo)
         hist_push(to, nto, &now);
     int ok = snap_apply(g, &sn) == 0;
     snap_free(&sn);
-    snprintf(g->status, sizeof g->status, "%s%s", redo ? "Rehecho" : "Deshecho",
-             !ok ? ", pero la página no se ha podido reconstruir del todo." :
-             *nfrom ? "." : redo ? ". No queda nada que rehacer." : ". No queda nada que deshacer.");
+    snprintf(g->status, sizeof g->status, "%s%s", redo ? T("Rehecho") : T("Deshecho"),
+             !ok ? T(", pero la página no se ha podido reconstruir del todo.") :
+             *nfrom ? "." : redo ? T(". No queda nada que rehacer.") : T(". No queda nada que deshacer."));
 }
 
 /* Rectángulo marcado en pantalla -> zona en la imagen original (deshace el
@@ -1338,7 +1343,7 @@ static void finish_zone(Gui *g)
         set_zone_from_screen(g);
         reprocess(g);
     } else {
-        snprintf(g->status, sizeof g->status, "Zona demasiado pequeña: vuelve a pulsar «Zona».");
+        snprintf(g->status, sizeof g->status, T("Zona demasiado pequeña: vuelve a pulsar «Zona»."));
     }
 }
 
@@ -1534,7 +1539,7 @@ static void update_reading(Gui *g)
     int c = corpus_best_line(ids, n, &r);
     if (c >= 0 && r >= 0.5f && len < sizeof g->rd_text - 1) {
         const CorpusLine *cl = corpus_line(c);
-        snprintf(g->rd_text + len, sizeof g->rd_text - len, "%sparecido a %s, %d (%.0f %%)%s%.200s",
+        snprintf(g->rd_text + len, sizeof g->rd_text - len, T("%sparecido a %s, %d (%.0f %%)%s%.200s"),
                  len ? " · " : "", corpus_text_name(cl->text), cl->line, 100 * r, cl->trad[0] ? ": " : "", cl->trad);
     }
 }
@@ -1700,7 +1705,7 @@ static void mark_sign(Gui *g, int sx0, int sy0, int sx1, int sy1)
         return;
     float ax = fminf(sx0, sx1), ay = fminf(sy0, sy1), bx = fmaxf(sx0, sx1), by = fmaxf(sy0, sy1);
     if (bx - ax < 3 || by - ay < 3) {
-        snprintf(g->status, sizeof g->status, "Rectángulo demasiado pequeño: arrástralo alrededor del signo.");
+        snprintf(g->status, sizeof g->status, T("Rectángulo demasiado pequeño: arrástralo alrededor del signo."));
         return;
     }
     /* las cuatro esquinas, en la imagen */
@@ -1727,14 +1732,14 @@ static void mark_sign(Gui *g, int sx0, int sy0, int sx1, int sy1)
         }
     }
     if (gi < 0) {
-        snprintf(g->status, sizeof g->status, "No hay tinta dentro del rectángulo.");
+        snprintf(g->status, sizeof g->status, T("No hay tinta dentro del rectángulo."));
         return;
     }
     classify_glyph(p, gi, g->ts);   /* candidatos para elegir; el código lo escribes tú */
     sel_single(g, gi);
     start_edit(g);
-    snprintf(g->status, sizeof g->status, "Signo marcado (candidato: %s). Escribe su código o elige en la "
-             "«Lista de Gardiner», y Aceptar.", p->g[gi].code[0] ? p->g[gi].code : "?");
+    snprintf(g->status, sizeof g->status, T("Signo marcado (candidato: %s). Escribe su código o elige en la "
+             "«Lista de Gardiner», y Aceptar."), p->g[gi].code[0] ? p->g[gi].code : "?");
 }
 
 static void finish_lasso(Gui *g)
@@ -1744,7 +1749,7 @@ static void finish_lasso(Gui *g)
     if (!p || g->nlp < 3) {
         g->nlp = 0;
         if (p)
-            snprintf(g->status, sizeof g->status, "Trazo demasiado corto: rodea los signos con un círculo.");
+            snprintf(g->status, sizeof g->status, T("Trazo demasiado corto: rodea los signos con un círculo."));
         return;
     }
     int keep_multi = g->multi, n = g->nlp;
@@ -1781,13 +1786,13 @@ static void finish_lasso(Gui *g)
     free(ip);
     g->multi = keep_multi;
     if (!p || g->nmsel == 0) {
-        snprintf(g->status, sizeof g->status, "No hay ningún signo dentro del trazo: rodéalos del todo.");
+        snprintf(g->status, sizeof g->status, T("No hay ningún signo dentro del trazo: rodéalos del todo."));
         return;
     }
     g->sel = g->msel[0];
     if (dict_loaded()) {
         open_search(g, 1);
-        snprintf(g->status, sizeof g->status, "%d signos rodeados: buscándolos en el diccionario.", g->nmsel);
+        snprintf(g->status, sizeof g->status, T("%d signos rodeados: buscándolos en el diccionario."), g->nmsel);
         if (g->nhits == 0 && g->nmsel > 1) {
             /* ninguna palabra tiene justo esos signos: las palabras que hay dentro */
             int ids[MAXSEL], n = 0;
@@ -1823,14 +1828,14 @@ static void finish_lasso(Gui *g)
                             sel_add(g, s[k]);
                         g->sel = g->msel[0];
                         open_search(g, 1);
-                        snprintf(g->status, sizeof g->status, "Nada con los %d signos rodeados: se busca el "
-                                 "tramo %s (%d signos).", n, q, len);
+                        snprintf(g->status, sizeof g->status, T("Nada con los %d signos rodeados: se busca el "
+                                 "tramo %s (%d signos)."), n, q, len);
                         return;
                     }
                 }
         }
     } else {
-        snprintf(g->status, sizeof g->status, "%d signos rodeados.", g->nmsel);
+        snprintf(g->status, sizeof g->status, T("%d signos rodeados."), g->nmsel);
     }
 }
 
@@ -1903,7 +1908,7 @@ static int reader_open_file(Gui *g, const char *path)
     char **lines;
     int n = mdc_file_lines(path, &lines);
     if (n < 0) {
-        snprintf(g->status, sizeof g->status, "No se puede leer %s", path);
+        snprintf(g->status, sizeof g->status, T("No se puede leer %s"), path);
         return -1;
     }
     reader_free(g);
@@ -1940,8 +1945,8 @@ static int reader_open_file(Gui *g, const char *path)
     g->picker = 0;
     g->ov_scroll = g->rd_scroll = 0;
     g->rgoto = -1;
-    snprintf(g->status, sizeof g->status, "%s: %d renglones, %d signos%s.", g->rtitle, g->nrl, ns,
-             g->runk ? " (algunos códigos no se han reconocido: salen como ?)" : "");
+    snprintf(g->status, sizeof g->status, T("%s: %d renglones, %d signos%s."), g->rtitle, g->nrl, ns,
+             g->runk ? T(" (algunos códigos no se han reconocido: salen como ?)") : "");
     return 0;
 }
 
@@ -2037,7 +2042,7 @@ static void apply_hit(Gui *g, int i)
     const DictEntry *e = dict_entry(g->hits[i].idx);
     int s[MAXSEL], n = selection(g, s, MAXSEL);
     if (n != e->n || n != g->q_from_sel) {
-        snprintf(g->status, sizeof g->status, "Para aplicar una palabra, selecciona tantos signos como tiene (%d).", e->n);
+        snprintf(g->status, sizeof g->status, T("Para aplicar una palabra, selecciona tantos signos como tiene (%d)."), e->n);
         return;
     }
     int learn = g->learn;
@@ -2046,7 +2051,7 @@ static void apply_hit(Gui *g, int i)
     g->learn = learn;
     char u[256];
     translit_unicode(e->tr, u, sizeof u);
-    snprintf(g->status, sizeof g->status, "Aplicada la palabra %.200s (%d signos).", u, n);
+    snprintf(g->status, sizeof g->status, T("Aplicada la palabra %.200s (%d signos)."), u, n);
     /* y se escribe en la página, bajo los jeroglíficos: transliteración y traducción */
     Page *p = cur_page(g);
     Rect r = p->g[s[0]].r;
@@ -2100,8 +2105,8 @@ static void assign(Gui *g, int gi, const char *code)
             free(m);
         }
     }
-    snprintf(g->status, sizeof g->status, "Signo %d = %s%s", gi, code,
-             learned ? " (plantilla guardada; «Reclasificar» la aplica al resto)" : "");
+    snprintf(g->status, sizeof g->status, T("Signo %d = %s%s"), gi, code,
+             learned ? T(" (plantilla guardada; «Reclasificar» la aplica al resto)") : "");
     select_glyph(g, next_glyph(p, gi, 1));
 }
 
@@ -2119,7 +2124,7 @@ static void reclassify(Gui *g)
         classify_glyph(p, i, g->ts);
         changed += strcmp(old, p->g[i].code) != 0;
     }
-    snprintf(g->status, sizeof g->status, "Reclasificado: %d signos han cambiado.", changed);
+    snprintf(g->status, sizeof g->status, T("Reclasificado: %d signos han cambiado."), changed);
 }
 
 static void save_mdc(Gui *g)
@@ -2127,7 +2132,7 @@ static void save_mdc(Gui *g)
     if (!has_doc(g))
         return;
     const char *path = platform_mdc_path(g->o);
-    render(g, "Generando el MdC...");
+    render(g, T("Generando el MdC..."));
     Str out = {0};
     int np = 0;   /* sólo lo reconocido (con «Zona»); el resto de páginas no se toca */
     int last = -1;
@@ -2148,20 +2153,20 @@ static void save_mdc(Gui *g)
         page_to_mdc(pg, g->o, &out, i == last);
     }
     if (!np) {
-        snprintf(g->status, sizeof g->status, "No hay nada reconocido: marca antes una zona con «Zona».");
+        snprintf(g->status, sizeof g->status, T("No hay nada reconocido: marca antes una zona con «Zona»."));
         return;
     }
     FILE *f = fopen(path, "w");
     if (!f) {
-        snprintf(g->status, sizeof g->status, "No se puede escribir %s", path);
+        snprintf(g->status, sizeof g->status, T("No se puede escribir %s"), path);
     } else {
         fputs(out.s ? out.s : "", f);
         fclose(f);
         int nt = 0;
         for (int i = 0; i < g->doc->np; i++)
             nt += g->doc->pages[i].nan;
-        snprintf(g->status, sizeof g->status, "MdC guardado en %s (%zu bytes%s).", path, out.n,
-                 nt ? ", con transliteraciones (+t) y traducciones (+l)" : "");
+        snprintf(g->status, sizeof g->status, T("MdC guardado en %s (%zu bytes%s)."), path, out.n,
+                 nt ? T(", con transliteraciones (+t) y traducciones (+l)") : "");
         platform_share(path, out.s ? out.s : "");
     }
     free(out.s);
@@ -2174,14 +2179,14 @@ static void save_project(Gui *g)
         return;
     char path[1100];
     project_path(g->doc, platform_mdc_path(g->o), g->mobile, path, sizeof path);
-    render(g, "Guardando el proyecto...");
+    render(g, T("Guardando el proyecto..."));
     if (project_save(g->doc, g->o, path) != 0) {
-        snprintf(g->status, sizeof g->status, "No se puede guardar el proyecto en %.400s", path);
+        snprintf(g->status, sizeof g->status, T("No se puede guardar el proyecto en %.400s"), path);
         return;
     }
     if (!g->mobile)
         snprintf(g->doc->src, sizeof g->doc->src, "%s", path);
-    snprintf(g->status, sizeof g->status, "Proyecto guardado en %.400s", path);
+    snprintf(g->status, sizeof g->status, T("Proyecto guardado en %.400s"), path);
     platform_share(path, NULL);
 }
 
@@ -2209,36 +2214,36 @@ static void save_template(Gui *g, int pdf)
     if (g->doc->src[0] || g->doc->np == 1)
         snprintf(title, sizeof title, "%.*s", e ? (int)(e - b) : (int)strlen(b), b);
     else
-        snprintf(title, sizeof title, "Plantilla de lectura");
+        snprintf(title, sizeof title, T("Plantilla de lectura"));
     if (!title[0] || !strncmp(title, "pagina-", 7) || !strncmp(title, "p-", 2))
-        snprintf(title, sizeof title, "Plantilla de lectura");
+        snprintf(title, sizeof title, T("Plantilla de lectura"));
     if (g->doc->title[0])   /* un texto del corpus o un archivo MdC abierto como página */
         snprintf(title, sizeof title, "%s", g->doc->title);
-    render(g, "Generando la plantilla...");
+    render(g, T("Generando la plantilla..."));
     int n = 0;
     int np = 0;
     for (int i = 0; i < g->doc->np; i++)
         np += g->doc->pages[i].processed;
     if (!np) {
-        snprintf(g->status, sizeof g->status, "No hay nada reconocido: marca antes una zona con «Zona».");
+        snprintf(g->status, sizeof g->status, T("No hay nada reconocido: marca antes una zona con «Zona»."));
         return;
     }
     if ((pdf ? plantilla_pdf : plantilla_html)(g->doc, g->o, path, title, &n) != 0) {
-        snprintf(g->status, sizeof g->status, "No se puede escribir la plantilla en %.150s", path);
+        snprintf(g->status, sizeof g->status, T("No se puede escribir la plantilla en %.150s"), path);
         return;
     }
     if (pdf)
-        snprintf(g->status, sizeof g->status, "Plantilla en PDF guardada en %.150s (%d renglones).", path, n);
+        snprintf(g->status, sizeof g->status, T("Plantilla en PDF guardada en %.150s (%d renglones)."), path, n);
     else
-        snprintf(g->status, sizeof g->status, "Plantilla guardada en %.140s (%d renglones). Ábrela en el navegador "
-                 "para imprimirla o guardarla en PDF.", path, n);
+        snprintf(g->status, sizeof g->status, T("Plantilla guardada en %.140s (%d renglones). Ábrela en el navegador "
+                 "para imprimirla o guardarla en PDF."), path, n);
     platform_share(path, NULL);
 }
 
 static void text_page_progress(void *ud, int i, int n)
 {
     char msg[96];
-    snprintf(msg, sizeof msg, "Preparando el texto como página: %d de %d...", i + 1, n);
+    snprintf(msg, sizeof msg, T("Preparando el texto como página: %d de %d..."), i + 1, n);
     render((Gui *)ud, msg);
 }
 
@@ -2256,11 +2261,11 @@ static void reader_to_page(Gui *g)
     char title[300];
     snprintf(title, sizeof title, "%s", g->rtitle);
     Doc nd;
-    render(g, "Preparando el texto como página...");
+    render(g, T("Preparando el texto como página..."));
     int r = doc_from_mdc(&nd, g->o, g->ts, lines, g->nrl, title, text_page_progress, g);
     free(lines);
     if (r != 0) {
-        snprintf(g->status, sizeof g->status, "No se ha podido convertir el texto en página.");
+        snprintf(g->status, sizeof g->status, T("No se ha podido convertir el texto en página."));
         return;
     }
     int ng = 0;
@@ -2270,39 +2275,38 @@ static void reader_to_page(Gui *g)
     g->o->dir = DIR_LTR;
     g->o->layout = LAYOUT_ROWS;
     replace_doc(g, &nd);
-    snprintf(g->status, sizeof g->status, "%.120s como página: %d %s, %d signos con su código. Ya puedes usar "
-             "Rodear, Palabras, poner traducciones, Exportar plantilla...", title, nd.np,
-             nd.np == 1 ? "página" : "páginas", ng);
+    snprintf(g->status, sizeof g->status, T("%.120s como página: %d %s, %d signos con su código. Ya puedes usar "
+             "Rodear, Palabras, poner traducciones, Exportar plantilla..."), title, nd.np,
+             nd.np == 1 ? T("página") : T("páginas"), ng);
 }
 
 static void project_progress(void *ud, int i, int n)
 {
     char msg[96];
-    snprintf(msg, sizeof msg, "Abriendo el proyecto: página %d de %d...", i + 1, n);
+    snprintf(msg, sizeof msg, T("Abriendo el proyecto: página %d de %d..."), i + 1, n);
     render((Gui *)ud, msg);
 }
 
 static void open_project(Gui *g, const char *path)
 {
     Doc nd;
-    render(g, "Abriendo el proyecto...");
+    render(g, T("Abriendo el proyecto..."));
     if (project_load(&nd, g->o, g->ts, path, project_progress, g) != 0) {
-        snprintf(g->status, sizeof g->status, "No se puede abrir el proyecto %.400s", path);
+        snprintf(g->status, sizeof g->status, T("No se puede abrir el proyecto %.400s"), path);
         return;
     }
     replace_doc(g, &nd);
     int nt = 0;
     for (int i = 0; i < g->doc->np; i++)
         nt += g->doc->pages[i].nan;
-    snprintf(g->status, sizeof g->status, "Proyecto abierto: %d página%s, %d traducci%s.", g->doc->np,
-             g->doc->np == 1 ? "" : "s", nt, nt == 1 ? "ón" : "ones");
+    snprintf(g->status, sizeof g->status, T("Proyecto abierto: %d páginas, %d traducciones."), g->doc->np, nt);
 }
 
 /* Tras cambiar de modelo los índices de los candidatos ya no valen: se reclasifica
  * todo, conservando los códigos que el usuario haya corregido. */
 static void reload_model(Gui *g)
 {
-    render(g, "Cargando el modelo...");
+    render(g, T("Cargando el modelo..."));
     ts_free(g->ts);
     app_load_templates(g->o, g->ts, 1);
     for (int pi = 0; g->doc && pi < g->doc->np; pi++) {
@@ -2317,8 +2321,8 @@ static void reload_model(Gui *g)
                 memcpy(p->g[i].code, keep, CODE_LEN);
         }
     }
-    snprintf(g->status, sizeof g->status, "Modelo %s cargado: %d plantillas.",
-             g->o->model ? g->o->model : "(fuente)", g->ts->n);
+    snprintf(g->status, sizeof g->status, T("Modelo %s cargado: %d plantillas."),
+             g->o->model ? g->o->model : T("(fuente)"), g->ts->n);
 }
 
 #if !defined(__ANDROID__) && !HIERO_IOS
@@ -2339,14 +2343,14 @@ static void load_user_model(Gui *g, const char *path)
     int ok = ts_load_model(&t, path) > 0;
     ts_free(&t);
     if (!ok) {
-        snprintf(g->status, sizeof g->status, "%s no es un modelo de HieroOCR válido.", path);
+        snprintf(g->status, sizeof g->status, T("%s no es un modelo de HieroOCR válido."), path);
         return;
     }
     if (!dst) {
-        snprintf(g->status, sizeof g->status, "No hay carpeta de datos del usuario donde guardar el modelo.");
+        snprintf(g->status, sizeof g->status, T("No hay carpeta de datos del usuario donde guardar el modelo."));
         return;
     }
-    render(g, "Copiando el modelo...");
+    render(g, T("Copiando el modelo..."));
     FILE *in = fopen(path, "rb"), *out = in ? fopen(dst, "wb") : NULL;
     char buf[65536];
     size_t n;
@@ -2359,11 +2363,11 @@ static void load_user_model(Gui *g, const char *path)
         ok = 0;
     if (!ok) {
         remove(dst);
-        snprintf(g->status, sizeof g->status, "No se ha podido copiar el modelo a %s.", dst);
+        snprintf(g->status, sizeof g->status, T("No se ha podido copiar el modelo a %s."), dst);
         return;
     }
     g->o->model = dst;
-    render(g, "Cargando el modelo...");
+    render(g, T("Cargando el modelo..."));
     ts_free(g->ts);
     app_load_templates(g->o, g->ts, 0);
     for (int pi = 0; g->doc && pi < g->doc->np; pi++) {
@@ -2376,7 +2380,7 @@ static void load_user_model(Gui *g, const char *path)
                 memcpy(p->g[i].code, keep, CODE_LEN);
         }
     }
-    snprintf(g->status, sizeof g->status, "Modelo propio cargado (%d plantillas); se usará también al volver a abrir HieroOCR.",
+    snprintf(g->status, sizeof g->status, T("Modelo propio cargado (%d plantillas); se usará también al volver a abrir HieroOCR."),
              g->ts->n);
 }
 #endif
@@ -2386,12 +2390,12 @@ static void reset_user_model(Gui *g)
 {
     const char *u = app_user_model();
     if (!u || remove(u) != 0) {
-        snprintf(g->status, sizeof g->status, "No hay ningún modelo propio que quitar.");
+        snprintf(g->status, sizeof g->status, T("No hay ningún modelo propio que quitar."));
         return;
     }
     reload_model(g);
-    snprintf(g->status, sizeof g->status, "Modelo propio quitado: se usa de nuevo %s (%d plantillas).",
-             g->o->model ? g->o->model : "la fuente", g->ts->n);
+    snprintf(g->status, sizeof g->status, T("Modelo propio quitado: se usa de nuevo %s (%d plantillas)."),
+             g->o->model ? g->o->model : T("la fuente"), g->ts->n);
 }
 
 static void start_edit(Gui *g)
@@ -2412,7 +2416,7 @@ static void finish_edit(Gui *g, int accept)
         else if (valid_code(g->buf))
             assign(g, g->sel, g->buf);
         else
-            snprintf(g->status, sizeof g->status, "«%s» no es un código Gardiner válido.", g->buf);
+            snprintf(g->status, sizeof g->status, T("«%s» no es un código Gardiner válido."), g->buf);
     }
     g->editing = 0;
     SDL_StopTextInput();
@@ -2437,11 +2441,15 @@ static void do_action(Gui *g, int a)
     case A_UNDO: undo_redo(g, 0); break;
     case A_REDO: undo_redo(g, 1); break;
     case A_READ_PAGE: reader_to_page(g); break;
+    case A_LANG:
+        lang_set((lang_get() + 1) % NLANG);
+        snprintf(g->status, sizeof g->status, "%s: %s", T("Idioma"), lang_name(lang_get()));
+        break;
     case A_TEMPLATE:
         g->tpl_pick = !g->tpl_pick;
         snprintf(g->status, sizeof g->status, "%s", g->tpl_pick
-                 ? "Plantilla de lectura: elige PDF (A4, listo para imprimir) o HTML (para abrir en el navegador)."
-                 : "Plantilla cancelada.");
+                 ? T("Plantilla de lectura: elige PDF (A4, listo para imprimir) o HTML (para abrir en el navegador).")
+                 : T("Plantilla cancelada."));
         break;
     case A_TEMPLATE_HTML:
     case A_TEMPLATE_PDF:
@@ -2478,9 +2486,9 @@ static void do_action(Gui *g, int a)
             g->multi = 0;
             g->lasso = 0;
         }
-        snprintf(g->status, sizeof g->status, "%s", !g->marking ? "Marcar signo desactivado."
-                 : "Marcar signo: arrastra un rectángulo alrededor del signo completo; toda la tinta de "
-                   "dentro será un solo signo y después escribes su código.");
+        snprintf(g->status, sizeof g->status, "%s", !g->marking ? T("Marcar signo desactivado.")
+                 : T("Marcar signo: arrastra un rectángulo alrededor del signo completo; toda la tinta de "
+                   "dentro será un solo signo y después escribes su código."));
         break;
     case A_LASSO:
         g->lasso = !g->lasso;
@@ -2491,24 +2499,24 @@ static void do_action(Gui *g, int a)
             g->marking = 0;
         }
         snprintf(g->status, sizeof g->status, "%s", g->lasso
-                 ? "Rodear: dibuja con el dedo, el ratón o el lápiz un círculo alrededor de los signos que "
-                   "quieras buscar en el diccionario. Con dos dedos se sigue moviendo y ampliando la página."
-                 : "Rodear desactivado: arrastrar vuelve a mover la página.");
+                 ? T("Rodear: dibuja con el dedo, el ratón o el lápiz un círculo alrededor de los signos que "
+                   "quieras buscar en el diccionario. Con dos dedos se sigue moviendo y ampliando la página.")
+                 : T("Rodear desactivado: arrastrar vuelve a mover la página."));
         break;
     case A_ANNOT_DEL:
         if (p && g->sel >= 0) {
             int ai = annot_at(p, g->sel);
             if (ai >= 0) {
                 p->an[ai] = p->an[--p->nan];
-                snprintf(g->status, sizeof g->status, "Traducción quitada de la página.");
+                snprintf(g->status, sizeof g->status, T("Traducción quitada de la página."));
             }
         }
         break;
     case A_GRAM:
         g->gram = !g->gram;
         snprintf(g->status, sizeof g->status, "%s", g->gram
-                 ? "En rojo: una barra marca el inicio de una frase y un círculo, un verbo (aproximado)."
-                 : "Sin marcas de frases ni verbos.");
+                 ? T("En rojo: una barra marca el inicio de una frase y un círculo, un verbo (aproximado).")
+                 : T("Sin marcas de frases ni verbos."));
         break;
     case A_RQ_SEARCH: rq_search(g); break;
     case A_RQ_BACK: if (g->nrq) g->nrq--; break;
@@ -2543,7 +2551,7 @@ static void do_action(Gui *g, int a)
         if (p && g->sel >= 0) {
             int nx = next_in_line(g);
             if (nx < 0) {
-                snprintf(g->status, sizeof g->status, "La selección ya llega al final del renglón.");
+                snprintf(g->status, sizeof g->status, T("La selección ya llega al final del renglón."));
             } else {
                 int keep = g->sel;
                 sel_add(g, nx);
@@ -2559,8 +2567,8 @@ static void do_action(Gui *g, int a)
         if (g->multi && g->nmsel == 0 && g->sel >= 0)
             sel_single(g, g->sel);
         snprintf(g->status, sizeof g->status, "%s", g->multi
-                 ? "Varios: toca signos para añadirlos a la búsqueda (o arrastra un rectángulo)."
-                 : "Varios desactivado: arrastrar vuelve a mover la página.");
+                 ? T("Varios: toca signos para añadirlos a la búsqueda (o arrastra un rectángulo).")
+                 : T("Varios desactivado: arrastrar vuelve a mover la página."));
         break;
     case A_SEL_BACK:
         if (g->nmsel > 1) {
@@ -2610,9 +2618,9 @@ static void do_action(Gui *g, int a)
             for (int i = 0; i < p->ng; i++)
                 if (memcmp(&p->g[i].r, &keep, sizeof keep) == 0)
                     sel_single(g, i);
-            snprintf(g->status, sizeof g->status, "Este %s se lee ahora %s.",
-                     p->lines[p->g[g->sel].line].vertical ? "columna" : "renglón",
-                     p->lines[p->g[g->sel].line].rtl ? "de derecha a izquierda" : "de izquierda a derecha");
+            snprintf(g->status, sizeof g->status, T("Este %s se lee ahora %s."),
+                     p->lines[p->g[g->sel].line].vertical ? T("columna") : T("renglón"),
+                     p->lines[p->g[g->sel].line].rtl ? T("de derecha a izquierda") : T("de izquierda a derecha"));
         }
         break;
     case A_COPY_CODES:
@@ -2645,10 +2653,10 @@ static void do_action(Gui *g, int a)
                 free(ord);
             }
             if (out.s && SDL_SetClipboardText(out.s) == 0)
-                snprintf(g->status, sizeof g->status, "Copiado %s: %.120s%s", a == A_COPY_CODES ? "el MdC" : "en Unicode",
+                snprintf(g->status, sizeof g->status, T("Copiado %s: %.120s%s"), a == A_COPY_CODES ? T("el MdC") : T("en Unicode"),
                          out.s, strlen(out.s) > 120 ? "…" : "");
             else
-                snprintf(g->status, sizeof g->status, "No se ha podido copiar: %s", SDL_GetError());
+                snprintf(g->status, sizeof g->status, T("No se ha podido copiar: %s"), SDL_GetError());
             free(out.s);
         }
         break;
@@ -2679,13 +2687,13 @@ static void do_action(Gui *g, int a)
             g->zoning = !g->zoning;
             g->zdrag = 0;
             snprintf(g->status, sizeof g->status, "%s", g->zoning
-                     ? "Arrastra sobre la imagen para marcar la zona con el texto (lo demás se ignora)."
-                     : "Zona cancelada.");
+                     ? T("Arrastra sobre la imagen para marcar la zona con el texto (lo demás se ignora).")
+                     : T("Zona cancelada."));
         }
         break;
     case A_LEARN:
         g->learn = !g->learn;
-        snprintf(g->status, sizeof g->status, "Aprendizaje %s.", g->learn ? "activado" : "desactivado");
+        snprintf(g->status, sizeof g->status, T("Aprendizaje %s."), g->learn ? T("activado") : T("desactivado"));
         break;
     case A_RECLASS: reclassify(g); break;
     case A_SAVE: save_mdc(g); break;
@@ -2718,7 +2726,7 @@ static void do_action(Gui *g, int a)
     case A_DELETE:
         if (p && g->sel >= 0) {
             p->g[g->sel].alive = 0;
-            snprintf(g->status, sizeof g->status, "Signo %d eliminado.", g->sel);
+            snprintf(g->status, sizeof g->status, T("Signo %d eliminado."), g->sel);
             select_glyph(g, next_glyph(p, g->sel, 1));
         }
         break;
@@ -2726,9 +2734,9 @@ static void do_action(Gui *g, int a)
         if (p && g->sel >= 0) {
             if (glyph_merge_next(p, g->sel) >= 0) {
                 classify_glyph(p, g->sel, g->ts);
-                snprintf(g->status, sizeof g->status, "Unido con el siguiente: ahora %s.", p->g[g->sel].code);
+                snprintf(g->status, sizeof g->status, T("Unido con el siguiente: ahora %s."), p->g[g->sel].code);
             } else {
-                snprintf(g->status, sizeof g->status, "No hay signo siguiente en el renglón.");
+                snprintf(g->status, sizeof g->status, T("No hay signo siguiente en el renglón."));
             }
         }
         break;
@@ -2966,7 +2974,7 @@ static void handle_request(Gui *g, Request *r)
         if (doc_from_files(&nd, r->files, r->n, r->kind == REQ_PHOTO, numbered) == 0)
             replace_doc(g, &nd);
         else
-            snprintf(g->status, sizeof g->status, "No se ha podido abrir el documento.");
+            snprintf(g->status, sizeof g->status, T("No se ha podido abrir el documento."));
         break;
     }
     case REQ_MODEL:
@@ -3071,7 +3079,7 @@ static void handle_event(Gui *g, SDL_Event *e)
     case SDL_DROPFILE: {   /* escritorio: soltar un archivo en la ventana */
         Doc nd;
         char msg[160];
-        snprintf(msg, sizeof msg, "Abriendo %s...", e->drop.file);
+        snprintf(msg, sizeof msg, T("Abriendo %s..."), e->drop.file);
         render(g, msg);
         if (is_model_file(e->drop.file))
             load_user_model(g, e->drop.file);
@@ -3082,7 +3090,7 @@ static void handle_event(Gui *g, SDL_Event *e)
         else if (doc_open(&nd, e->drop.file, g->o) == 0)
             replace_doc(g, &nd);
         else
-            snprintf(g->status, sizeof g->status, "No se puede abrir %s", e->drop.file);
+            snprintf(g->status, sizeof g->status, T("No se puede abrir %s"), e->drop.file);
         SDL_free(e->drop.file);
         break;
     }
@@ -3155,7 +3163,7 @@ static void handle_event(Gui *g, SDL_Event *e)
                     g->sel = keep;
                 else if (g->nmsel)
                     g->sel = g->msel[0];
-                snprintf(g->status, sizeof g->status, "%d signos añadidos a la selección (%d en total).", added, g->nmsel);
+                snprintf(g->status, sizeof g->status, T("%d signos añadidos a la selección (%d en total)."), added, g->nmsel);
             } else if (g->zoning && g->zdrag) {
                 g->zdrag = 0;
                 g->zoning = 0;
@@ -3596,13 +3604,13 @@ static void draw_empty(Gui *g, int ww, int y0, int y1)
 {
     const SDL_Color white = {235, 235, 235, 255};
     int maxw = ww - U(40);
-    const char *t1 = "HieroOCR · jeroglíficos egipcios a MdC";
+    const char *t1 = T("HieroOCR · jeroglíficos egipcios a MdC");
     const char *t2 = g->mobile
-        ? "Abre una imagen o un PDF, o haz una foto de la página con la cámara."
-        : g->can_open ? "Abre una imagen o un PDF, o arrástralo a esta ventana. Para usar otro modelo, "
-                        "arrastra aquí su archivo .hmod."
-                      : "Arrastra a esta ventana una imagen o un PDF (o pásalo como argumento). Para usar "
-                        "otro modelo, arrastra aquí su archivo .hmod.";
+        ? T("Abre una imagen o un PDF, o haz una foto de la página con la cámara.")
+        : g->can_open ? T("Abre una imagen o un PDF, o arrástralo a esta ventana. Para usar otro modelo, "
+                        "arrastra aquí su archivo .hmod.")
+                      : T("Arrastra a esta ventana una imagen o un PDF (o pásalo como argumento). Para usar "
+                        "otro modelo, arrastra aquí su archivo .hmod.");
     int h = line_h(g->ui) * 2 + U(16) + draw_wrapped(g, g->ui, 0, 0, t2, white, maxw, 4, 0);
     int y = y0 + (y1 - y0 - h) / 2 - (g->mobile ? U(40) : 0);
     int tw = text_w(g->ui, t1);
@@ -3613,10 +3621,10 @@ static void draw_empty(Gui *g, int ww, int y0, int y1)
     if (g->can_open) {
         int bw = ww - U(80) < U(360) ? ww - U(80) : U(360), bh = U(52);
         SDL_Rect r1 = {(ww - bw) / 2, y, bw, bh}, r2 = {(ww - bw) / 2, y + bh + U(14), bw, bh};
-        draw_button(g, r1, "Abrir imagen o PDF", B_PRIMARY);
+        draw_button(g, r1, T("Abrir imagen o PDF"), B_PRIMARY);
         add_button(g, r1, A_OPEN);
         if (g->mobile) {
-            draw_button(g, r2, "Hacer una foto", B_PRIMARY);
+            draw_button(g, r2, T("Hacer una foto"), B_PRIMARY);
             add_button(g, r2, A_CAMERA);
         }
         y = r2.y + (g->mobile ? bh + U(14) : 0);
@@ -3624,19 +3632,28 @@ static void draw_empty(Gui *g, int ww, int y0, int y1)
     if (dict_loaded()) {   /* leer un texto del corpus o un archivo MdC */
         int bw = ww - U(80) < U(360) ? ww - U(80) : U(360), bh = U(52);
         SDL_Rect r3 = {(ww - bw) / 2, y, bw, bh};
-        draw_button(g, r3, "Textos de OpenGlyph y MdC", B_NORMAL);
+        draw_button(g, r3, T("Textos de OpenGlyph y MdC"), B_NORMAL);
         add_button(g, r3, A_CORPUS);
+        y += bh + U(14);
+    }
+    {   /* idioma de la interfaz */
+        int bw = ww - U(80) < U(360) ? ww - U(80) : U(360), bh = U(52);
+        char lbl[96];
+        snprintf(lbl, sizeof lbl, "%s: %s", T("Idioma"), lang_name(lang_get()));
+        SDL_Rect r5 = {(ww - bw) / 2, y, bw, bh};
+        draw_button(g, r5, lbl, B_NORMAL);
+        add_button(g, r5, A_LANG);
         y += bh + U(14);
     }
     if (!g->mobile && app_has_user_model()) {   /* modelo propio: se puede volver al original */
         int bw = ww - U(80) < U(360) ? ww - U(80) : U(360), bh = U(52);
-        const char *t3 = "Se está usando un modelo propio.";
+        const char *t3 = T("Se está usando un modelo propio.");
         int tw3 = text_w(g->ui, t3);
         y += U(10);
         draw_text(g, g->ui, (ww - (tw3 < maxw ? tw3 : maxw)) / 2, y, t3, white, maxw);
         y += line_h(g->ui) + U(8);
         SDL_Rect r4 = {(ww - bw) / 2, y, bw, bh};
-        draw_button(g, r4, "Volver al modelo original", B_NORMAL);
+        draw_button(g, r4, T("Volver al modelo original"), B_NORMAL);
         add_button(g, r4, A_MODEL_RESET);
     }
 }
@@ -3645,9 +3662,9 @@ static void draw_editor(Gui *g, int ww, int y0)
 {
     int pad = U(10), bh = U(40);
     char line[96];
-    snprintf(line, sizeof line, "Código Gardiner: %s_", g->buf);
-    BtnSpec bm[] = {{"Aceptar", A_EDIT_OK, B_PRIMARY}, {"Lista de Gardiner", A_PICK_OPEN, B_NORMAL},
-                    {"Cancelar", A_EDIT_CANCEL, B_NORMAL}};
+    snprintf(line, sizeof line, T("Código Gardiner: %s_"), g->buf);
+    BtnSpec bm[] = {{T("Aceptar"), A_EDIT_OK, B_PRIMARY}, {T("Lista de Gardiner"), A_PICK_OPEN, B_NORMAL},
+                    {T("Cancelar"), A_EDIT_CANCEL, B_NORMAL}};
     int fb = flow_buttons(g, 0, 0, ww - 4 * pad, bm, 3, 0);
     SDL_Rect box = {pad, y0 + pad, ww - 2 * pad, line_h(g->ui) + (fb > bh ? fb : bh) + 3 * pad};
     set_rgb(g, 255, 255, 240);
@@ -3656,8 +3673,8 @@ static void draw_editor(Gui *g, int ww, int y0)
     SDL_RenderDrawRect(g->ren, &box);
     const SDL_Color blue = {30, 70, 200, 255};
     draw_text(g, g->ui, box.x + pad, box.y + pad, line, blue, box.w - 2 * pad);
-    BtnSpec b[] = {{"Aceptar", A_EDIT_OK, B_PRIMARY}, {"Lista de Gardiner", A_PICK_OPEN, B_NORMAL},
-                   {"Cancelar", A_EDIT_CANCEL, B_NORMAL}};
+    BtnSpec b[] = {{T("Aceptar"), A_EDIT_OK, B_PRIMARY}, {T("Lista de Gardiner"), A_PICK_OPEN, B_NORMAL},
+                   {T("Cancelar"), A_EDIT_CANCEL, B_NORMAL}};
     flow_buttons(g, box.x + pad, box.y + 2 * pad + line_h(g->ui), box.w - 2 * pad, b, 3, 1);
 }
 
@@ -3746,7 +3763,7 @@ static void draw_picker(Gui *g, int ww, int y0, int y1)
     const char *cur = p && g->sel >= 0 ? p->g[g->sel].code : "";
     char line[200];
     int y = y0 + pad;
-    snprintf(line, sizeof line, "Lista de Gardiner · signo %d (ahora %s)", g->sel, cur[0] ? cur : "?");
+    snprintf(line, sizeof line, T("Lista de Gardiner · signo %d (ahora %s)"), g->sel, cur[0] ? cur : "?");
     y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, 1) + U(4);
 
     /* filtro: lo que se escribe en «Escribir código» */
@@ -3757,9 +3774,9 @@ static void draw_picker(Gui *g, int ww, int y0, int y1)
     set_rgb(g, 30, 70, 200);
     SDL_RenderDrawRect(g->ren, &qb);
     if (g->buf[0])
-        snprintf(line, sizeof line, "Filtro: %s_", g->buf);
+        snprintf(line, sizeof line, T("Filtro: %s_"), g->buf);
     else
-        snprintf(line, sizeof line, "Escribe un código, un valor fonético o parte de la descripción…");
+        snprintf(line, sizeof line, T("Escribe un código, un valor fonético o parte de la descripción…"));
     draw_text(g, g->ui, qb.x + U(8), qb.y + U(7), line, g->buf[0] ? blue : grey, qb.w - U(16));
     add_button(g, qb, A_PICK_FILTER);
     y += qh + U(6);
@@ -3768,10 +3785,10 @@ static void draw_picker(Gui *g, int ww, int y0, int y1)
     int ns = pick_sections(sec, 64);
     BtnSpec b[70];
     int nb = 0;
-    b[nb++] = (BtnSpec){"Todas", A_PICK_SEC, g->pick_sec == 0 ? B_ON : B_NORMAL};
+    b[nb++] = (BtnSpec){T("Todas"), A_PICK_SEC, g->pick_sec == 0 ? B_ON : B_NORMAL};
     for (int k = 0; k < ns; k++)
         b[nb++] = (BtnSpec){sec[k], A_PICK_SEC + k + 1, g->pick_sec == k + 1 ? B_ON : B_NORMAL};
-    b[nb++] = (BtnSpec){"Cerrar", A_PICK_CLOSE, B_PRIMARY};
+    b[nb++] = (BtnSpec){T("Cerrar"), A_PICK_CLOSE, B_PRIMARY};
     y += flow_buttons(g, pad, y, maxw, b, nb, 1) + U(8);
 
     /* rejilla */
@@ -3829,7 +3846,7 @@ static void draw_picker(Gui *g, int ww, int y0, int y1)
     if (g->ov_scroll > maxs) g->ov_scroll = maxs;
     if (g->ov_scroll < 0) g->ov_scroll = 0;
     if (k == 0)
-        draw_text(g, g->ui, pad, top + U(10), "Ningún signo coincide con el filtro.", grey, maxw);
+        draw_text(g, g->ui, pad, top + U(10), T("Ningún signo coincide con el filtro."), grey, maxw);
 }
 
 
@@ -3854,7 +3871,7 @@ static void draw_corpus_list(Gui *g, int ww, int y0, int y1)
     }
     char line[300];
     int y = y0 + pad;
-    snprintf(line, sizeof line, "Textos del corpus de OpenGlyph · %d textos, %d renglones", nt, corpus_count());
+    snprintf(line, sizeof line, T("Textos del corpus de OpenGlyph · %d textos, %d renglones"), nt, corpus_count());
     y += draw_wrapped(g, g->ui, pad, y, line, black, maxw, 2, 1) + U(4);
     int qh = line_h(g->ui) + U(14);
     SDL_Rect qb = {pad, y, maxw, qh};
@@ -3863,17 +3880,17 @@ static void draw_corpus_list(Gui *g, int ww, int y0, int y1)
     set_rgb(g, g->cedit ? 30 : 150, g->cedit ? 70 : 150, g->cedit ? 200 : 150);
     SDL_RenderDrawRect(g->ren, &qb);
     if (g->cfilt[0] || g->cedit)
-        snprintf(line, sizeof line, "Buscar texto: %s%s", g->cfilt, g->cedit ? "_" : "");
+        snprintf(line, sizeof line, T("Buscar texto: %s%s"), g->cfilt, g->cedit ? "_" : "");
     else
-        snprintf(line, sizeof line, "Toca aquí para buscar un texto por su nombre…");
+        snprintf(line, sizeof line, T("Toca aquí para buscar un texto por su nombre…"));
     draw_text(g, g->ui, qb.x + U(8), qb.y + U(7), line, g->cfilt[0] || g->cedit ? blue : grey, qb.w - U(16));
     add_button(g, qb, A_CFILTER);
     y += qh + U(6);
-    BtnSpec b[] = {{"Abrir un archivo MdC", A_OPEN_TEXT, B_PRIMARY}, {"Cerrar", A_CORPUS_CLOSE, B_NORMAL}};
+    BtnSpec b[] = {{T("Abrir un archivo MdC"), A_OPEN_TEXT, B_PRIMARY}, {T("Cerrar"), A_CORPUS_CLOSE, B_NORMAL}};
     y += flow_buttons(g, pad, y, maxw, g->can_open ? b : b + 1, g->can_open ? 2 : 1, 1) + U(4);
     if (!g->can_open)
-        y += draw_wrapped(g, g->small, pad, y, "Para leer un texto tuyo en MdC (.mdc, .gly o .txt), arrástralo a "
-                          "esta ventana o pásalo como argumento.", grey, maxw, 2, 1) + U(4);
+        y += draw_wrapped(g, g->small, pad, y, T("Para leer un texto tuyo en MdC (.mdc, .gly o .txt), arrástralo a "
+                          "esta ventana o pásalo como argumento."), grey, maxw, 2, 1) + U(4);
     set_rgb(g, 190, 190, 190);
     SDL_RenderDrawLine(g->ren, 0, y, ww, y);
     int top = y + 1, rh = line_h(g->ui) + line_h(g->small) + U(12), k = 0;
@@ -3897,9 +3914,9 @@ static void draw_corpus_list(Gui *g, int ww, int y0, int y1)
         SDL_RenderDrawRect(g->ren, &r);
         add_button(g, r, A_CTEXT + t);
         draw_text(g, g->ui, r.x + U(8), r.y + U(4), name, black, r.w - U(16));
-        snprintf(line, sizeof line, "%d renglones%s", nl, "");
+        snprintf(line, sizeof line, T("%d renglones%s"), nl, "");
         if (ntrad && ntrad[t])
-            snprintf(line, sizeof line, "%d renglones · %d con traducción", nl, ntrad[t]);
+            snprintf(line, sizeof line, T("%d renglones · %d con traducción"), nl, ntrad[t]);
         draw_text(g, g->small, r.x + U(8), r.y + U(4) + line_h(g->ui), line, grey, r.w - U(16));
     }
     g->bclip_on = 0;
@@ -3909,7 +3926,7 @@ static void draw_corpus_list(Gui *g, int ww, int y0, int y1)
     if (g->ov_scroll > maxs) g->ov_scroll = maxs;
     if (g->ov_scroll < 0) g->ov_scroll = 0;
     if (k == 0)
-        draw_text(g, g->ui, pad, top + U(10), "Ningún texto coincide.", grey, maxw);
+        draw_text(g, g->ui, pad, top + U(10), T("Ningún texto coincide."), grey, maxw);
 }
 
 /* Un renglón del lector; devuelve su alto. */
@@ -3980,7 +3997,7 @@ static int reader_line(Gui *g, int i, int x, int y, int maxw, int draw)
         for (int k = 0; k < nw && strlen(txt) < 1000; k++) {
             char u[256];
             translit_unicode(dict_entry(w[k].entry)->tr, u, sizeof u);
-            strcat(txt, k ? " · " : "Palabras: ");
+            strcat(txt, k ? " · " : T("Palabras: "));
             strncat(txt, u, sizeof txt - strlen(txt) - 1);
         }
         if (txt[0])
@@ -4019,20 +4036,20 @@ static void draw_reader(Gui *g, int ww, int y0, int y1)
     int y = y0 + pad;
     y += draw_wrapped(g, g->ui, pad, y, g->rtitle, black, maxw, 2, 1) + U(2);
     if (g->rtext >= 0)
-        snprintf(line, sizeof line, "Corpus de OpenGlyph · %d renglones", g->nrl);
+        snprintf(line, sizeof line, T("Corpus de OpenGlyph · %d renglones"), g->nrl);
     else
-        snprintf(line, sizeof line, "Texto en MdC · %d renglones%s", g->nrl,
-                 g->runk ? " · los códigos que no se reconocen salen como ?" : "");
+        snprintf(line, sizeof line, T("Texto en MdC · %d renglones%s"), g->nrl,
+                 g->runk ? T(" · los códigos que no se reconocen salen como ?") : "");
     y += draw_wrapped(g, g->small, pad, y, line, grey, maxw, 2, 1) + U(4);
     BtnSpec b[5];
     int nb = 0;
     if (g->rtext >= 0)
-        b[nb++] = (BtnSpec){"< Textos", A_READ_BACK, B_NORMAL};
+        b[nb++] = (BtnSpec){T("< Textos"), A_READ_BACK, B_NORMAL};
     if (dict_loaded())
-        b[nb++] = (BtnSpec){"Palabras", A_RWORDS, g->rwords ? B_ON : B_NORMAL};
+        b[nb++] = (BtnSpec){T("Palabras"), A_RWORDS, g->rwords ? B_ON : B_NORMAL};
     if (g->o->font && g->nrl > 0)   /* Zona, Rodear, traducciones, plantilla... como en una página */
-        b[nb++] = (BtnSpec){"Abrir como página", A_READ_PAGE, B_PRIMARY};
-    b[nb++] = (BtnSpec){"Cerrar", A_CORPUS_CLOSE, B_NORMAL};
+        b[nb++] = (BtnSpec){T("Abrir como página"), A_READ_PAGE, B_PRIMARY};
+    b[nb++] = (BtnSpec){T("Cerrar"), A_CORPUS_CLOSE, B_NORMAL};
     y += flow_buttons(g, pad, y, maxw, b, nb, 1) + U(6);
 
     /* barra de búsqueda con los signos elegidos */
@@ -4055,16 +4072,16 @@ static void draw_reader(Gui *g, int ww, int y0, int y1)
                   maxw - w - U(26));
         y += bh + U(6);
         char lbl[48];
-        snprintf(lbl, sizeof lbl, g->nrq > 1 ? "Buscar %d signos" : "Buscar en el diccionario", g->nrq);
-        BtnSpec q[] = {{lbl, A_RQ_SEARCH, B_PRIMARY}, {"Quitar el último", A_RQ_BACK, B_NORMAL},
-                       {"Limpiar", A_RQ_CLEAR, B_NORMAL}};
+        snprintf(lbl, sizeof lbl, g->nrq > 1 ? T("Buscar %d signos") : T("Buscar en el diccionario"), g->nrq);
+        BtnSpec q[] = {{lbl, A_RQ_SEARCH, B_PRIMARY}, {T("Quitar el último"), A_RQ_BACK, B_NORMAL},
+                       {T("Limpiar"), A_RQ_CLEAR, B_NORMAL}};
         y += flow_buttons(g, pad, y, maxw, q, dict_loaded() ? 3 : 2, 1) + U(6);
     } else {
         y += draw_wrapped(g, g->small, pad, y,
-                          g->gram ? "Toca signos para buscarlos en el diccionario, o el número de un renglón para "
-                                    "elegirlo entero. En rojo: barra = inicio de frase, círculo = verbo (aproximado)."
-                                  : "Toca signos para buscarlos en el diccionario, o el número de un renglón para "
-                                    "elegirlo entero.", grey, maxw, 3, 1) + U(6);
+                          g->gram ? T("Toca signos para buscarlos en el diccionario, o el número de un renglón para "
+                                    "elegirlo entero. En rojo: barra = inicio de frase, círculo = verbo (aproximado).")
+                                  : T("Toca signos para buscarlos en el diccionario, o el número de un renglón para "
+                                    "elegirlo entero."), grey, maxw, 3, 1) + U(6);
     }
     set_rgb(g, 190, 190, 190);
     SDL_RenderDrawLine(g->ren, 0, y, ww, y);
@@ -4102,7 +4119,7 @@ static void draw_reader(Gui *g, int ww, int y0, int y1)
     g->bclip_on = 0;
     SDL_RenderSetClipRect(g->ren, NULL);
     if (g->nrl == 0)
-        draw_text(g, g->ui, pad, top + U(10), "El texto está vacío.", grey, maxw);
+        draw_text(g, g->ui, pad, top + U(10), T("El texto está vacío."), grey, maxw);
 }
 
 static void draw_overlay(Gui *g, int ww, int y0, int y1)
@@ -4127,7 +4144,7 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
 
     /* cabecera: consulta y botones */
     char line[400];
-    snprintf(line, sizeof line, "Buscar: %s%s", g->query, g->sedit ? "_" : "");
+    snprintf(line, sizeof line, T("Buscar: %s%s"), g->query, g->sedit ? "_" : "");
     int y = y0 + pad;
     int qh = line_h(g->ui) + U(14);
     if (g->q_from_sel && !g->sedit && qh < U(48))
@@ -4153,20 +4170,20 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
     }
     add_button(g, qb, A_DICT_EDIT);
     y += qh + U(6);
-    BtnSpec b[] = {{"Buscar", A_DICT_GO, B_PRIMARY}, {"Cerrar", A_DICT_CLOSE, B_NORMAL},
-                   {"Quitar el último signo", A_SEL_BACK, B_NORMAL}};
+    BtnSpec b[] = {{T("Buscar"), A_DICT_GO, B_PRIMARY}, {T("Cerrar"), A_DICT_CLOSE, B_NORMAL},
+                   {T("Quitar el último signo"), A_SEL_BACK, B_NORMAL}};
     y += flow_buttons(g, pad, y, maxw, b, g->q_from_sel > 1 && !g->sedit ? 3 : 2, 1) + U(6);
     if (g->hits_inside)
-        snprintf(line, sizeof line, "Ninguna palabra tiene exactamente estos %d signos. Estas %d palabras están "
-                 "dentro de lo rodeado: toca una para quedarte sólo con sus signos.", g->q_from_sel, g->nhits);
+        snprintf(line, sizeof line, T("Ninguna palabra tiene exactamente estos %d signos. Estas %d palabras están "
+                 "dentro de lo rodeado: toca una para quedarte sólo con sus signos."), g->q_from_sel, g->nhits);
     else if (g->q_from_sel)
-        snprintf(line, sizeof line, "%d resultados. Toca una palabra de %d signos para aplicarla a la selección.",
+        snprintf(line, sizeof line, T("%d resultados. Toca una palabra de %d signos para aplicarla a la selección."),
                  g->ntotal, g->q_from_sel);
     else if (g->query[0])
-        snprintf(line, sizeof line, "%d resultados%s", g->ntotal, g->ntotal > g->nhits ? " (se muestran los primeros)" : "");
+        snprintf(line, sizeof line, T("%d resultados%s"), g->ntotal, g->ntotal > g->nhits ? T(" (se muestran los primeros)") : "");
     else
-        snprintf(line, sizeof line, "Escribe códigos Gardiner o MdC (G17 D21, nfr-f:r; ? = cualquier signo), "
-                 "una transliteración (nfr, Htp) o una palabra de la traducción (horizon).");
+        snprintf(line, sizeof line, T("Escribe códigos Gardiner o MdC (G17 D21, nfr-f:r; ? = cualquier signo), "
+                 "una transliteración (nfr, Htp) o una palabra de la traducción (horizon)."));
     y += draw_wrapped(g, g->small, pad, y, line, grey, maxw, 3, 1) + U(6);
     set_rgb(g, 190, 190, 190);
     SDL_RenderDrawLine(g->ren, 0, y, ww, y);
@@ -4189,7 +4206,7 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
             int vis = pass && yy < y1 && yy + 4 * sl + sh > top;
             if (h->kind != last) {
                 if (vis)
-                    draw_text(g, g->ui, pad, yy, h->kind == 0 ? "Diccionario de OpenGlyph" : "Corpus de OpenGlyph", brown, maxw);
+                    draw_text(g, g->ui, pad, yy, h->kind == 0 ? T("Diccionario de OpenGlyph") : T("Corpus de OpenGlyph"), brown, maxw);
                 yy += uh + U(4);
                 last = h->kind;
             }
@@ -4203,11 +4220,11 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
                     draw_text(g, g->ui, pad + wsig + U(10), yy + sh - uh, u[0] ? u : "—", blue, maxw - wsig - U(10));
                 yy += sh + U(4);
                 char t[600];
-                snprintf(t, sizeof t, "%s%s", e->trad[0] ? e->trad : "(sin traducción)",
+                snprintf(t, sizeof t, "%s%s", e->trad[0] ? e->trad : T("(sin traducción)"),
                          e->freq ? "" : "");
                 yy += draw_wrapped(g, g->small, pad + U(6), yy, t, black, maxw - U(6), 2, vis);
                 if (e->freq) {
-                    snprintf(t, sizeof t, "%d apariciones en el corpus", e->freq);
+                    snprintf(t, sizeof t, T("%d apariciones en el corpus"), e->freq);
                     yy += draw_wrapped(g, g->small, pad + U(6), yy, t, grey, maxw - U(6), 1, vis);
                 }
                 if (pass && g->q_from_sel == e->n) {
@@ -4217,7 +4234,7 @@ static void draw_overlay(Gui *g, int ww, int y0, int y1)
                 }
             } else {
                 const CorpusLine *c = corpus_line(h->idx);
-                snprintf(u, sizeof u, "%s, renglón %d", corpus_text_name(c->text), c->line);
+                snprintf(u, sizeof u, T("%s, renglón %d"), corpus_text_name(c->text), c->line);
                 yy += draw_wrapped(g, g->small, pad, yy, u, grey, maxw, 1, vis) + U(2);
                 /* los signos alrededor de la coincidencia */
                 int from = h->pos > 3 ? h->pos - 3 : 0, cnt = c->n - from;
@@ -4333,7 +4350,7 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         sscanf(ven, "%dx%d", &W, &H);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
-    g->win = SDL_CreateWindow("hieroocr — OCR de jeroglíficos a MdC", SDL_WINDOWPOS_CENTERED,
+    g->win = SDL_CreateWindow(T("hieroocr — OCR de jeroglíficos a MdC"), SDL_WINDOWPOS_CENTERED,
                              SDL_WINDOWPOS_CENTERED, W, H, SDL_WINDOW_RESIZABLE
 #ifdef __APPLE__
                              | SDL_WINDOW_ALLOW_HIGHDPI   /* Retina: se dibuja en píxeles */

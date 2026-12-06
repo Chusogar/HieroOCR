@@ -700,6 +700,12 @@ seleccionado se puede quitar con **Quitar la traducción de la página**. Las
 traducciones se pierden si se vuelve a reconocer la página (Zona, Sentido, Texto),
 aunque eso se puede deshacer.
 
+**Idioma:** la interfaz está en castellano, inglés, francés y alemán. La primera vez se
+usa el idioma del sistema (o inglés, si no es ninguno de los cuatro). El botón
+**Idioma** de la pantalla de inicio, o **Idioma: ES** al final de la barra, pasa al
+siguiente idioma y lo recuerda. Las traducciones están en
+[`herramientas/idiomas`](herramientas/idiomas/LEEME.md).
+
 **Deshacer** y **Rehacer** (Ctrl+Z y Ctrl+Y o Ctrl+Mayús+Z; Cmd en macOS) recorren los
 últimos 40 cambios: códigos escritos o aceptados, signos borrados, unidos o marcados,
 traducciones puestas o quitadas, el sentido de un renglón, y también **Zona**, **Otra

@@ -3,7 +3,7 @@ CFLAGS  ?= -O2 -Wall -Wextra -std=c11
 CFLAGS  += -D_DEFAULT_SOURCE $(shell pkg-config --cflags sdl2 SDL2_image SDL2_ttf)
 LDLIBS  += $(shell pkg-config --libs sdl2 SDL2_image SDL2_ttf) -lm
 
-SRC = src/main.c src/app.c src/image.c src/segment.c src/layout.c src/grammar.c src/project.c src/plantilla.c src/classify.c src/mdc.c src/dict.c src/train.c src/dataset.c src/gui.c
+SRC = src/main.c src/app.c src/image.c src/segment.c src/layout.c src/grammar.c src/project.c src/plantilla.c src/idioma.c src/classify.c src/mdc.c src/dict.c src/train.c src/dataset.c src/gui.c
 OBJ = $(SRC:.c=.o)
 
 LIBOBJ = $(filter-out src/main.o src/gui.o,$(OBJ))
@@ -35,3 +35,4 @@ clean:
 	rm -f $(OBJ) src/reconstruir.o hieroocr hierorecon
 
 .PHONY: all clean entrenar entrenar-fotos
+src/idioma.o: src/idiomas_tabla.h

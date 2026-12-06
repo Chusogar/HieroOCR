@@ -40,6 +40,9 @@
 #define Bin HieroBin
 #include "hieroocr.h"
 
+/* texto de la interfaz, traducido (idioma.c) */
+#define TR(s) [NSString stringWithUTF8String:T(s)]
+
 #include <SDL.h>
 #include <SDL_image.h>
 #include <SDL_ttf.h>
@@ -202,8 +205,8 @@ void platform_pick_file(void)
         panel.canChooseFiles = YES;
         panel.canChooseDirectories = NO;
         panel.allowsMultipleSelection = NO;
-        panel.message = @"Elige una imagen o un PDF con jeroglíficos, un texto en MdC, un proyecto (.hieroocr) "
-                        @"o un modelo (.hmod)";
+        panel.message = TR("Elige una imagen o un PDF con jeroglíficos, un texto en MdC, un proyecto (.hieroocr) "
+                           "o un modelo (.hmod)");
         if (@available(macOS 11.0, *)) {
             UTType *mdc = [UTType typeWithFilenameExtension:@"mdc"], *gly = [UTType typeWithFilenameExtension:@"gly"];
             NSMutableArray *types = [NSMutableArray arrayWithObjects:UTTypeImage, UTTypePDF, UTTypePlainText, nil];
@@ -310,7 +313,7 @@ static NSString *cache_dir(NSString *prefix)
 static void import_uiimage(UIImage *img, BOOL photo)
 {
     if (!img || img.size.width < 1 || img.size.height < 1) {
-        status(@"El archivo no es una imagen que se pueda leer.");
+        status(TR("El archivo no es una imagen que se pueda leer."));
         return;
     }
     @autoreleasepool {
@@ -329,7 +332,7 @@ static void import_uiimage(UIImage *img, BOOL photo)
         }];
         NSString *path = [cache_dir(@"imagen") stringByAppendingPathComponent:@"imagen.png"];
         if (![png writeToFile:path atomically:YES]) {
-            status(@"No se puede guardar la imagen.");
+            status(TR("No se puede guardar la imagen."));
             return;
         }
         push_request(photo ? REQ_PHOTO : REQ_DOCUMENT, @[ path ], nil);
@@ -342,13 +345,13 @@ static void render_pdf(NSString *pdf, NSString *spec, int total)
     int ranges[64][2];
     int nr = parse_page_ranges(spec.UTF8String, ranges, 64);
     if (nr == 0) {
-        status([NSString stringWithFormat:@"Rango de páginas no válido: %@", spec]);
+        status([NSString stringWithFormat:TR("Rango de páginas no válido: %@"), spec]);
         return;
     }
     NSString *dir = cache_dir(@"pdf");
-    status(@"Rasterizando el PDF...");
+    status(TR("Rasterizando el PDF..."));
     if (apple_pdf_render(pdf.fileSystemRepresentation, 300, ranges, nr, dir.fileSystemRepresentation) != 0) {
-        status([NSString stringWithFormat:@"Ninguna de esas páginas está en el PDF (tiene %d).", total]);
+        status([NSString stringWithFormat:TR("Ninguna de esas páginas está en el PDF (tiene %d)."), total]);
         return;
     }
     NSArray *names = [[[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]
@@ -364,7 +367,7 @@ static void ask_pages(NSString *pdf)
 {
     CGPDFDocumentRef doc = open_pdf(pdf.fileSystemRepresentation);
     if (!doc) {
-        status(@"No se puede abrir el PDF.");
+        status(TR("No se puede abrir el PDF."));
         return;
     }
     int total = (int)CGPDFDocumentGetNumberOfPages(doc);
@@ -375,8 +378,8 @@ static void ask_pages(NSString *pdf)
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         UIAlertController *a = [UIAlertController
-            alertControllerWithTitle:[NSString stringWithFormat:@"PDF de %d páginas", total]
-                             message:@"¿Qué páginas quieres reconocer? Por ejemplo: 7, 71-92, 71- o 3,5,7-9"
+            alertControllerWithTitle:[NSString stringWithFormat:TR("PDF de %d páginas"), total]
+                             message:TR("¿Qué páginas quieres reconocer? Por ejemplo: 7, 71-92, 71- o 3,5,7-9")
                       preferredStyle:UIAlertControllerStyleAlert];
         [a addTextFieldWithConfigurationHandler:^(UITextField *t) {
             t.text = total <= 5 ? [NSString stringWithFormat:@"1-%d", total] : @"1";
@@ -384,9 +387,9 @@ static void ask_pages(NSString *pdf)
             t.clearButtonMode = UITextFieldViewModeWhileEditing;
         }];
         __weak UIAlertController *wa = a;
-        [a addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel
-                                            handler:^(UIAlertAction *x) { (void)x; status(@"Cancelado."); }]];
-        [a addAction:[UIAlertAction actionWithTitle:@"Aceptar" style:UIAlertActionStyleDefault
+        [a addAction:[UIAlertAction actionWithTitle:TR("Cancelar") style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction *x) { (void)x; status(TR("Cancelado.")); }]];
+        [a addAction:[UIAlertAction actionWithTitle:TR("Aceptar") style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *x) {
             (void)x;
             NSString *spec = wa.textFields.firstObject.text ?: @"1";
@@ -401,7 +404,7 @@ static void import_file(NSURL *url)
 {
     BOOL scoped = [url startAccessingSecurityScopedResource];
     NSString *name = url.lastPathComponent.lowercaseString;
-    status([NSString stringWithFormat:@"Leyendo %@...", url.lastPathComponent]);
+    status([NSString stringWithFormat:TR("Leyendo %@..."), url.lastPathComponent]);
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *dir = [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) firstObject]
         stringByAppendingPathComponent:@"entrada"];
@@ -415,7 +418,7 @@ static void import_file(NSURL *url)
         if (ok)
             push_request(REQ_MODEL, nil, nil);
         else
-            status(@"No se puede copiar el modelo.");
+            status(TR("No se puede copiar el modelo."));
         return;
     }
     if ([name hasSuffix:@".mdc"] || [name hasSuffix:@".gly"] || [name hasSuffix:@".txt"] ||
@@ -429,7 +432,7 @@ static void import_file(NSURL *url)
         if (ok)
             push_request(REQ_DOCUMENT, @[ dst ], nil);
         else
-            status(@"No se puede leer el texto.");
+            status(TR("No se puede leer el texto."));
         return;
     }
     BOOL pdf = [name hasSuffix:@".pdf"];
@@ -440,7 +443,7 @@ static void import_file(NSURL *url)
     if (scoped)
         [url stopAccessingSecurityScopedResource];
     if (!ok) {
-        status([NSString stringWithFormat:@"No se puede abrir el archivo: %@", err.localizedDescription]);
+        status([NSString stringWithFormat:TR("No se puede abrir el archivo: %@"), err.localizedDescription]);
         return;
     }
     if (pdf)
@@ -474,10 +477,10 @@ static void import_file(NSURL *url)
     if (!ip)
         return;
     if (![ip canLoadObjectOfClass:[UIImage class]]) {
-        status(@"No se puede leer esa imagen.");
+        status(TR("No se puede leer esa imagen."));
         return;
     }
-    status(@"Leyendo la imagen...");
+    status(TR("Leyendo la imagen..."));
     [ip loadObjectOfClass:[UIImage class] completionHandler:^(id<NSItemProviderReading> obj, NSError *err) {
         (void)err;
         import_uiimage((UIImage *)obj, YES);
@@ -534,15 +537,15 @@ void platform_insets(int *top, int *bottom)
 void platform_pick_file(void)
 {
     UIViewController *vc = top_controller();
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Abrir"
-                                                                message:@"Una imagen o un PDF con jeroglíficos"
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:TR("Abrir")
+                                                                message:TR("Una imagen o un PDF con jeroglíficos")
                                                          preferredStyle:UIAlertControllerStyleActionSheet];
-    [a addAction:[UIAlertAction actionWithTitle:@"Fototeca" style:UIAlertActionStyleDefault
+    [a addAction:[UIAlertAction actionWithTitle:TR("Fototeca") style:UIAlertActionStyleDefault
                                         handler:^(UIAlertAction *x) { (void)x; open_photos(); }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Archivos (imagen, PDF, texto MdC o modelo .hmod)"
+    [a addAction:[UIAlertAction actionWithTitle:TR("Archivos (imagen, PDF, texto MdC o modelo .hmod)")
                                           style:UIAlertActionStyleDefault
                                         handler:^(UIAlertAction *x) { (void)x; open_files(); }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:TR("Cancelar") style:UIAlertActionStyleCancel handler:nil]];
     anchor(a, vc);
     [vc presentViewController:a animated:YES completion:nil];
 }
@@ -550,7 +553,7 @@ void platform_pick_file(void)
 void platform_take_photo(void)
 {
     if (![UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypeCamera]) {
-        status(@"Este dispositivo no tiene cámara.");
+        status(TR("Este dispositivo no tiene cámara."));
         return;
     }
     UIImagePickerController *p = [[UIImagePickerController alloc] init];

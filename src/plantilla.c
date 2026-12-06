@@ -232,8 +232,8 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
     FILE *f = fopen(tmp, "wb");
     if (!f)
         return -1;
-    fputs("<!doctype html>\n<html lang=\"es\"><head><meta charset=\"utf-8\">\n"
-          "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>", f);
+    fprintf(f, "<!doctype html>\n<html lang=\"%s\"><head><meta charset=\"utf-8\">\n", lang_code(lang_get()));
+    fputs("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>", f);
     esc(f, title);
     fputs("</title>\n<style>\n"
           "@page { size: A4; margin: 16mm 14mm; }\n"
@@ -255,8 +255,10 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
           "@media print { body { padding: 0; max-width: none; } }\n"
           "</style></head><body>\n<h1>", f);
     esc(f, title);
-    fputs("</h1>\n<p class=\"nota\">Por renglón: jeroglíficos · transliteración · traducción de cada palabra · "
-          "traducción del renglón. En gris, lo leído automáticamente con el diccionario.</p>\n", f);
+    fputs("</h1>\n<p class=\"nota\">", f);
+    esc(f, T("Por renglón: jeroglíficos · transliteración · traducción de cada palabra · "
+             "traducción del renglón. En gris, lo leído automáticamente con el diccionario."));
+    fputs("</p>\n", f);
 
     int num = 0, npag = 0;
     for (int i = 0; i < d->np; i++)
@@ -266,7 +268,7 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
         if (!p->processed)
             continue;
         if ((npag > 1 || d->np > 1) && !d->title[0])
-            fprintf(f, "<h2>Página %d</h2>\n", p->pageno);
+            fprintf(f, "<h2>%s %d</h2>\n", T("Página"), p->pageno);
         for (int l = 0; l < p->nlines; l++) {
             if (!line_has_signs(p, l))
                 continue;
@@ -305,13 +307,15 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
                 esc(f, cl->trad);
                 fputs(" <span class=\"fuente\">(", f);
                 esc(f, corpus_text_name(cl->text));
-                fprintf(f, ", %d; %.0f %% de coincidencia)</span>", cl->line, 100 * r);
+                fprintf(f, ", %d; ", cl->line);
+                fprintf(f, T("%.0f %% de coincidencia"), 100 * r);
+                fputs(")</span>", f);
             }
             fputs("</td></tr>\n</table>\n", f);
         }
     }
     if (!num)
-        fputs("<p class=\"nota\">No hay renglones reconocidos.</p>\n", f);
+        fprintf(f, "<p class=\"nota\">%s</p>\n", T("No hay renglones reconocidos."));
     fputs("</body></html>\n", f);
     int ok = fclose(f) == 0;
     if (!ok || !num) {
@@ -823,8 +827,8 @@ int plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *
     if (ok) {   /* cabecera */
         text_run(&L.title, L.page, (PW - text_w(&L.title, title)) / 2, L.y, title, GREY(17));
         L.y += skip(&L.title) + MM(1);
-        const char *nota = "Por renglón: jeroglíficos · transliteración · traducción de cada palabra · "
-                           "traducción del renglón. En gris, lo leído automáticamente con el diccionario.";
+        const char *nota = T("Por renglón: jeroglíficos · transliteración · traducción de cada palabra · "
+                           "traducción del renglón. En gris, lo leído automáticamente con el diccionario.");
         char ln2[3][400];
         int n2 = wrap(&L.note, nota, PW - 2 * MX, ln2, 3);
         for (int i = 0; i < n2; i++) {
@@ -850,7 +854,11 @@ int plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *
             const CorpusLine *cl = c >= 0 && r >= 0.8f ? corpus_line(c) : NULL;
             char src[300] = "";
             if (cl && cl->trad && cl->trad[0])
-                snprintf(src, sizeof src, "(%s, %d; %.0f %% de coincidencia)", corpus_text_name(cl->text), cl->line, 100 * r);
+            {
+                char pc[80];
+                snprintf(pc, sizeof pc, T("%.0f %% de coincidencia"), 100 * r);
+                snprintf(src, sizeof src, "(%s, %d; %s)", corpus_text_name(cl->text), cl->line, pc);
+            }
             else
                 cl = NULL;
             SDL_Surface *img = line_surface(p, &p->lines[l]);
@@ -860,7 +868,7 @@ int plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *
                 ok = new_page(&L) == 0;
             if (ok && head) {   /* «Página n» antes del primer renglón de cada página del documento */
                 char h[48];
-                snprintf(h, sizeof h, "Página %d", p->pageno);
+                snprintf(h, sizeof h, "%s %d", T("Página"), p->pageno);
                 text_run(&L.h2, L.page, MX, L.y, h, GREY(68));
                 L.y += hh;
                 head = 0;
