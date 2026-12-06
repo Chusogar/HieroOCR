@@ -296,7 +296,12 @@ void page_map_components(Page *p);   /* tinta -> signos, tras poner signos guard
 
 /* idioma.c: idioma de la interfaz. T("texto en castellano") -> su traducción. */
 enum { LANG_ES, LANG_EN, LANG_FR, LANG_DE, NLANG };
+#if defined(__GNUC__) || defined(__clang__)
+/* (format_arg: T("%d signos") se comprueba como formato, igual que el literal) */
+const char *T(const char *es) __attribute__((format_arg(1)));
+#else
 const char *T(const char *es);
+#endif
 void lang_init(void);
 int  lang_get(void);
 void lang_set(int l);
