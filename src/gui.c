@@ -1642,6 +1642,55 @@ static void lasso_select(Gui *g, Page *p, const SDL_FPoint *ip, int n)
  * mayor parte de la caja) y se buscan en el diccionario, en orden de lectura. */
 static void start_edit(Gui *g);
 
+static void reprocess(Gui *g);
+static void set_zone_from_screen(Gui *g);
+
+/* Reconoce, como con «Zona», el rectángulo de pantalla (bx0,by0)-(bx1,by1) más un
+ * margen, y pasa los puntos pt (en coordenadas de la imagen de antes) a las de la
+ * imagen reconocida (que puede haberse enderezado). Devuelve 0 si la página ha
+ * quedado reconocida. */
+static int recognize_around(Gui *g, float bx0, float by0, float bx1, float by1, int margin, SDL_FPoint *pt, int n)
+{
+    Page *p = cur_page(g);
+    if (!p)
+        return -1;
+    float skew0 = p->processed ? p->skew : 0, cx0 = p->skew_cx, cy0 = p->skew_cy;
+    g->zx0 = (int)bx0 - margin; g->zy0 = (int)by0 - margin;
+    g->zx1 = (int)bx1 + margin; g->zy1 = (int)by1 + margin;
+    set_zone_from_screen(g);
+    reprocess(g);
+    p = cur_page(g);
+    if (!p || !p->processed)
+        return -1;
+    double a0 = skew0 * M_PI / 180.0, a1 = -p->skew * M_PI / 180.0;
+    for (int i = 0; i < n; i++) {   /* imagen de antes (enderezada con skew0, o no) -> la de ahora */
+        double x = pt[i].x, y = pt[i].y;
+        if (skew0 != 0) {
+            double dx = x - cx0, dy = y - cy0;
+            x = dx * cos(a0) - dy * sin(a0) + cx0;
+            y = dx * sin(a0) + dy * cos(a0) + cy0;
+        }
+        if (p->skew != 0) {
+            double dx = x - p->skew_cx, dy = y - p->skew_cy;
+            x = dx * cos(a1) - dy * sin(a1) + p->skew_cx;
+            y = dx * sin(a1) + dy * cos(a1) + p->skew_cy;
+        }
+        pt[i] = (SDL_FPoint){(float)x, (float)y};
+    }
+    return 0;
+}
+
+/* ¿Cae el punto (de la imagen) fuera de lo reconocido? (página sin reconocer, o fuera de la zona) */
+static int outside_recognized(const Page *p, float x, float y)
+{
+    if (!p->processed)
+        return 1;
+    const Rect *z = &p->zone;
+    if (z->x1 <= z->x0 || z->y1 <= z->y0)
+        return 0;   /* (zona desconocida: la página entera) */
+    return x < z->x0 || x > z->x1 || y < z->y0 || y > z->y1;
+}
+
 /* «Marcar signo»: el rectángulo (en pantalla) pasa a ser un solo signo y se pide su código. */
 static void mark_sign(Gui *g, int sx0, int sy0, int sx1, int sy1)
 {
@@ -1649,16 +1698,34 @@ static void mark_sign(Gui *g, int sx0, int sy0, int sx1, int sy1)
     g->marking = 0;
     if (!p)
         return;
-    if (!p->processed) {
-        snprintf(g->status, sizeof g->status, "Primero reconoce la página o una zona con «Zona»; "
-                 "después marca el signo.");
+    float ax = fminf(sx0, sx1), ay = fminf(sy0, sy1), bx = fmaxf(sx0, sx1), by = fmaxf(sy0, sy1);
+    if (bx - ax < 3 || by - ay < 3) {
+        snprintf(g->status, sizeof g->status, "Rectángulo demasiado pequeño: arrástralo alrededor del signo.");
         return;
     }
-    Rect r = {(int)floorf((fminf(sx0, sx1) - g->offx) / g->scale), (int)floorf((fminf(sy0, sy1) - g->offy) / g->scale),
-              (int)ceilf((fmaxf(sx0, sx1) - g->offx) / g->scale), (int)ceilf((fmaxf(sy0, sy1) - g->offy) / g->scale)};
+    /* las cuatro esquinas, en la imagen */
+    SDL_FPoint c[4] = {{(ax - g->offx) / g->scale, (ay - g->offy) / g->scale},
+                       {(bx - g->offx) / g->scale, (ay - g->offy) / g->scale},
+                       {(ax - g->offx) / g->scale, (by - g->offy) / g->scale},
+                       {(bx - g->offx) / g->scale, (by - g->offy) / g->scale}};
     g->nmsel = 0;
     g->sel = -1;
-    int gi = page_mark_glyph(p, r);
+    int gi = p->processed ? page_mark_glyph(p, (Rect){(int)floorf(c[0].x), (int)floorf(c[0].y),
+                                                     (int)ceilf(c[3].x), (int)ceilf(c[3].y)}) : -1;
+    if (gi < 0 && outside_recognized(p, (c[0].x + c[3].x) / 2, (c[0].y + c[3].y) / 2)) {
+        /* sin reconocer (o fuera de la zona): se reconoce alrededor del signo, como
+         * con «Zona» (el signo y un buen margen, para que haya renglón), y se marca */
+        float m = fmaxf(bx - ax, by - ay) * 1.5f + U(20);
+        if (recognize_around(g, ax, ay, bx, by, (int)m, c, 4) == 0) {
+            p = cur_page(g);
+            float x0 = c[0].x, y0 = c[0].y, x1 = c[0].x, y1 = c[0].y;
+            for (int i = 1; i < 4; i++) {
+                x0 = fminf(x0, c[i].x); y0 = fminf(y0, c[i].y);
+                x1 = fmaxf(x1, c[i].x); y1 = fmaxf(y1, c[i].y);
+            }
+            gi = page_mark_glyph(p, (Rect){(int)floorf(x0), (int)floorf(y0), (int)ceilf(x1), (int)ceilf(y1)});
+        }
+    }
     if (gi < 0) {
         snprintf(g->status, sizeof g->status, "No hay tinta dentro del rectángulo.");
         return;
@@ -1669,9 +1736,6 @@ static void mark_sign(Gui *g, int sx0, int sy0, int sx1, int sy1)
     snprintf(g->status, sizeof g->status, "Signo marcado (candidato: %s). Escribe su código o elige en la "
              "«Lista de Gardiner», y Aceptar.", p->g[gi].code[0] ? p->g[gi].code : "?");
 }
-
-static void reprocess(Gui *g);
-static void set_zone_from_screen(Gui *g);
 
 static void finish_lasso(Gui *g)
 {
@@ -1701,32 +1765,16 @@ static void finish_lasso(Gui *g)
         lasso_select(g, p, ip, n);
     else
         g->nmsel = 0;
-    if (g->nmsel == 0 && bx1 - bx0 > U(20) && by1 - by0 > U(20)) {
+    float mx = 0, my = 0;
+    for (int i = 0; i < n; i++) {
+        mx += ip[i].x / n;
+        my += ip[i].y / n;
+    }
+    if (g->nmsel == 0 && bx1 - bx0 > U(20) && by1 - by0 > U(20) && outside_recognized(p, mx, my)) {
         /* nada reconocido dentro (la página está sin reconocer, o el lazo cae fuera
          * de la zona): se reconoce lo rodeado, como con «Zona», y se busca */
-        float skew0 = p->processed ? p->skew : 0, cx0 = p->skew_cx, cy0 = p->skew_cy;
-        int m = U(6);
-        g->zx0 = (int)bx0 - m; g->zy0 = (int)by0 - m; g->zx1 = (int)bx1 + m; g->zy1 = (int)by1 + m;
-        set_zone_from_screen(g);
-        reprocess(g);
-        p = cur_page(g);
-        if (p && p->processed) {
-            /* de la imagen de antes (enderezada con skew0, o sin enderezar) a la de ahora */
-            double a0 = skew0 * M_PI / 180.0, a1 = -p->skew * M_PI / 180.0;
-            for (int i = 0; i < n; i++) {
-                double x = ip[i].x, y = ip[i].y;
-                if (skew0 != 0) {
-                    double dx = x - cx0, dy = y - cy0;
-                    x = dx * cos(a0) - dy * sin(a0) + cx0;
-                    y = dx * sin(a0) + dy * cos(a0) + cy0;
-                }
-                if (p->skew != 0) {
-                    double dx = x - p->skew_cx, dy = y - p->skew_cy;
-                    x = dx * cos(a1) - dy * sin(a1) + p->skew_cx;
-                    y = dx * sin(a1) + dy * cos(a1) + p->skew_cy;
-                }
-                ip[i] = (SDL_FPoint){(float)x, (float)y};
-            }
+        if (recognize_around(g, bx0, by0, bx1, by1, U(6), ip, n) == 0) {
+            p = cur_page(g);
             lasso_select(g, p, ip, n);
         }
     }
@@ -2431,7 +2479,6 @@ static void do_action(Gui *g, int a)
             g->lasso = 0;
         }
         snprintf(g->status, sizeof g->status, "%s", !g->marking ? "Marcar signo desactivado."
-                 : p && !p->processed ? "Primero reconoce la página o una zona con «Zona»; después marca el signo."
                  : "Marcar signo: arrastra un rectángulo alrededor del signo completo; toda la tinta de "
                    "dentro será un solo signo y después escribes su código.");
         break;
@@ -4584,6 +4631,44 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 }
                 fprintf(stderr, "rodear: %d signos seleccionados, diccionario %s | %s\n", g->nmsel,
                         g->overlay ? "abierto" : "cerrado", g->status);
+            }
+        }
+        if (o->screenshot && has_doc(g) && getenv("HIEROOCR_PRUEBA_MARCAR_EVENTOS")) {
+            /* «Marcar signo» con eventos de ratón de verdad: el botón y un rectángulo «x0,y0,x1,y1» */
+            static int mk_hecho;
+            int x0, y0, x1, y1;
+            if (!mk_hecho && sscanf(getenv("HIEROOCR_PRUEBA_MARCAR_EVENTOS"), "%d,%d,%d,%d", &x0, &y0, &x1, &y1) == 4) {
+                mk_hecho = 1;
+                render(g, NULL);
+                int bx = -1, by = -1;
+                for (int i = 0; i < g->nbtn; i++)
+                    if (g->btn[i].action == A_MARK) {
+                        bx = g->btn[i].r.x + g->btn[i].r.w / 2;
+                        by = g->btn[i].r.y + g->btn[i].r.h / 2;
+                    }
+                for (int k = -2; k <= 21; k++) {
+                    SDL_Event e;
+                    SDL_zero(e);
+                    int x = k < 0 ? bx : x0 + (x1 - x0) * (k > 20 ? 20 : k) / 20;
+                    int y = k < 0 ? by : y0 + (y1 - y0) * (k > 20 ? 20 : k) / 20;
+                    int down = k == -2 || k == 0, up = k == -1 || k == 21;
+                    e.type = down ? SDL_MOUSEBUTTONDOWN : up ? SDL_MOUSEBUTTONUP : SDL_MOUSEMOTION;
+                    if (down || up) {
+                        e.button.button = SDL_BUTTON_LEFT;
+                        e.button.x = x;
+                        e.button.y = y;
+                    } else {
+                        e.motion.x = x;
+                        e.motion.y = y;
+                        e.motion.state = SDL_BUTTON_LMASK;
+                    }
+                    handle_event_hist(g, &e);
+                    if (k == -1)
+                        render(g, NULL);
+                }
+                Page *mp = cur_page(g);
+                fprintf(stderr, "marcar: seleccionado %d (%s), editando %d | %s\n", g->sel,
+                        mp && g->sel >= 0 ? mp->g[g->sel].code : "-", g->editing, g->status);
             }
         }
         render(g, NULL);
