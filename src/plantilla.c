@@ -8,9 +8,9 @@
  *   3. la traducción de cada palabra, debajo de la suya,
  *   4. la traducción del renglón entero.
  *
- * Las palabras salen de las traducciones puestas en la página (Diccionario →
- * «Poner en la página»); si el renglón no tiene ninguna, de la lectura
- * automática con el diccionario, marcada como tal. La traducción entera sale del
+ * Las bandas 2 y 3 sólo llevan lo que se ha transliterado o traducido en la
+ * página (Diccionario → «Poner en la página»); lo demás queda en blanco para
+ * escribirlo a mano. La traducción entera sale del
  * corpus de OpenGlyph cuando el renglón se parece mucho a uno traducido; si no,
  * la banda queda en blanco para escribirla.
  */
@@ -130,47 +130,22 @@ static int put_line_image(FILE *f, const Page *p, const Line *ln)
 
 /* Una palabra de la plantilla: puesta en la página por el usuario o leída
  * automáticamente con el diccionario. */
-typedef struct { char tr[200], trad[340]; int automatic; } Word;
+typedef struct { char tr[200], trad[340]; int blank; } Word;   /* blank: signos sin transliterar */
 
 /* Glosa corta de la lectura automática: los dos primeros sentidos. */
-static void short_gloss(const char *t, char *out, size_t n)
+/* Una casilla en blanco para los signos que no se han transliterado ni traducido. */
+static void add_blank(int n, Word *w, int *nw, int max)
 {
-    int commas = 0;
-    size_t k = 0;
-    for (; t && *t && k + 1 < n; t++) {
-        if ((*t == ',' || *t == ';') && ++commas == 2)
-            break;
-        out[k++] = *t;
-    }
-    out[k] = 0;
-    if (k > 60) {   /* sin cortar un carácter UTF-8 por la mitad */
-        k = 60;
-        while (k > 0 && ((unsigned char)out[k] & 0xC0) == 0x80)
-            k--;
-        snprintf(out + k, n - k, "…");
-    }
-}
-
-static void add_auto(const int *ids, int n, Word *w, int *nw, int max)
-{
-    if (n <= 0 || !dict_loaded())
+    if (n <= 0 || *nw >= max)
         return;
-    DictWord dw[MAXW];
-    int m = dict_read(ids, n, dw, MAXW);
-    for (int k = 0; k < m && *nw < max; k++) {
-        const DictEntry *e = dict_entry(dw[k].entry);
-        Word *x = &w[(*nw)++];
-        translit_unicode(e->tr, x->tr, sizeof x->tr);
-        if (!x->tr[0])
-            snprintf(x->tr, sizeof x->tr, "?");
-        short_gloss(e->trad, x->trad, sizeof x->trad);
-        x->automatic = 1;
-    }
+    Word *x = &w[(*nw)++];
+    x->tr[0] = x->trad[0] = 0;
+    x->blank = 1;
 }
 
 /* Palabras del renglón en orden de lectura: las traducciones puestas en la
- * página donde las hay y, en los signos que no cubre ninguna, la lectura
- * automática. */
+ * página y, en los signos que no cubre ninguna, una casilla en blanco. Sin
+ * ninguna traducción puesta, el renglón no tiene palabras (bandas en blanco). */
 static int line_words(const Page *p, int l, const Options *o, Word *w, int max, int *ids, int *ns)
 {
     int n = p->ng ? p->ng : 1;
@@ -200,7 +175,7 @@ static int line_words(const Page *p, int l, const Options *o, Word *w, int max, 
             run++;
             continue;
         }
-        add_auto(ids + k - run, run, w, &nw, max);
+        add_blank(run, w, &nw, max);
         run = 0;
         if (k == *ns || nw >= max)
             break;
@@ -208,10 +183,15 @@ static int line_words(const Page *p, int l, const Options *o, Word *w, int max, 
             continue;   /* la misma palabra puesta */
         const Annot *a = &p->an[an_of[k]];
         Word *x = &w[nw++];
-        snprintf(x->tr, sizeof x->tr, "%s", a->tr[0] ? a->tr : a->mdc);
+        snprintf(x->tr, sizeof x->tr, "%s", a->tr);
         snprintf(x->trad, sizeof x->trad, "%s", a->trad);
-        x->automatic = 0;
+        x->blank = 0;
     }
+    int any = 0;
+    for (int k = 0; k < nw; k++)
+        any |= w[k].tr[0] || w[k].trad[0];
+    if (!any)
+        nw = 0;
     free(gl);
     free(an_of);
     return nw;
@@ -251,13 +231,13 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
           "td.b4 { height: 12mm; text-align: left !important; }\n"
           "td.vacio { height: 9mm; }\n"
           "sup { font-style: normal; font-size: 7.5pt; margin-right: 1mm; }\n"
-          "td.auto { color: #777; } .fuente { font-size: 8pt; color: #666; }\n"
+          ".fuente { font-size: 8pt; color: #666; }\n"
           "@media print { body { padding: 0; max-width: none; } }\n"
           "</style></head><body>\n<h1>", f);
     esc(f, title);
     fputs("</h1>\n<p class=\"nota\">", f);
     esc(f, T("Por renglón: jeroglíficos · transliteración · traducción de cada palabra · "
-             "traducción del renglón. En gris, lo leído automáticamente con el diccionario."));
+             "traducción del renglón."));
     fputs("</p>\n", f);
 
     int num = 0, npag = 0;
@@ -288,7 +268,7 @@ int plantilla_html(const Doc *d, const Options *o, const char *path, const char 
             for (int band = 0; band < 2; band++) {
                 fputs("<tr>", f);
                 for (int k = 0; k < ncol; k++) {
-                    fprintf(f, "<td class=\"%s%s\">", band ? "b3" : "b2", !nw ? " vacio" : w[k].automatic ? " auto" : "");
+                    fprintf(f, "<td class=\"%s%s\">", band ? "b3" : "b2", !nw || w[k].blank ? " vacio" : "");
                     if (!band && k == 0)
                         fprintf(f, "<sup>%d</sup>", num);
                     if (nw)
@@ -720,7 +700,7 @@ static int block(Lay *L, int draw, int y0, SDL_Surface *img, const Line *ln, con
     static Cell cell[MAXW];
     int nc = nw ? nw : 1;
     for (int k = 0; k < nc; k++) {
-        int wt = nw ? text_w(&L->tr, w[k].tr) : MM(30);
+        int wt = nw && !w[k].blank ? text_w(&L->tr, w[k].tr) : MM(30);
         int wd = nw ? text_w(&L->trad, w[k].trad) : 0, lim = BW * 2 / 5;
         if (wd > lim)
             wd = lim;
@@ -747,7 +727,7 @@ static int block(Lay *L, int draw, int y0, SDL_Surface *img, const Line *ln, con
             fill(pg, MX, y + h2, BW, line, 102);                 /* raya entre las dos bandas */
             int x = MX + (BW - sum) / 2;
             for (int c = k; c < e; c++) {
-                SDL_Color col = nw && w[c].automatic ? GREY(119) : GREY(17);
+                SDL_Color col = GREY(17);
                 int tx = x + pad;
                 if (c == 0) {
                     text_run(&L->sup, pg, tx, y + MM(1.5f), nb, GREY(17));
@@ -759,7 +739,7 @@ static int block(Lay *L, int draw, int y0, SDL_Surface *img, const Line *ln, con
                     for (int i = 0; i < cell[c].ntr; i++) {
                         int lw = text_w(&L->trad, cell[c].trad[i]), aw = cell[c].w - 2 * pad;
                         text_run(&L->trad, pg, x + pad + (aw - lw) / 2, y + h2 + MM(1.5f) + i * skip(&L->trad),
-                                 cell[c].trad[i], nw && w[c].automatic ? GREY(119) : GREY(34));
+                                 cell[c].trad[i], GREY(34));
                     }
                 }
                 x += cell[c].w;
@@ -828,7 +808,7 @@ int plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *
         text_run(&L.title, L.page, (PW - text_w(&L.title, title)) / 2, L.y, title, GREY(17));
         L.y += skip(&L.title) + MM(1);
         const char *nota = T("Por renglón: jeroglíficos · transliteración · traducción de cada palabra · "
-                           "traducción del renglón. En gris, lo leído automáticamente con el diccionario.");
+                           "traducción del renglón.");
         char ln2[3][400];
         int n2 = wrap(&L.note, nota, PW - 2 * MX, ln2, 3);
         for (int i = 0; i < n2; i++) {

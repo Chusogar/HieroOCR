@@ -54,7 +54,7 @@ static int read_mdc_cli(const char *path)
     return 0;
 }
 
-/* --buscar: diccionario y corpus de OpenGlyph en la terminal. */
+/* --buscar: diccionario de OpenGlyph en la terminal. */
 static int search_cli(const char *q)
 {
     if (!dict_loaded()) {
@@ -135,7 +135,7 @@ static void usage(const char *prog)
         "  -I CARPETA   añade al entrenamiento signos impresos de una edición, en\n"
         "               carpetas por código (CÓDIGO__altorel__*.png; p. ej. datos/ediciones/budge)\n"
         "  --evaluar    mide el acierto del modelo con muestras sintéticas nuevas\n"
-        "  --buscar Q   busca en el diccionario y el corpus de OpenGlyph: signos\n"
+        "  --buscar Q   busca en el diccionario de OpenGlyph: signos\n"
         "               (\"G17 D21\", \"nfr-f:r\", ? = cualquiera), transliteración o traducción\n"
         "  --lectura    añade al MdC la lectura de cada renglón según el diccionario\n"
         "  --sin-corpus no usa el corpus de OpenGlyph para elegir entre candidatos\n"

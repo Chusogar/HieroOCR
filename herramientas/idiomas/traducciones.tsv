@@ -221,7 +221,7 @@ Corpus de OpenGlyph	OpenGlyph corpus	Corpus d'OpenGlyph	OpenGlyph-Korpus
 %d apariciones en el corpus	%d occurrences in the corpus	%d occurrences dans le corpus	%d Vorkommen im Korpus
 %s, renglón %d	%s, line %d	%s, ligne %d	%s, Zeile %d
 hieroocr — OCR de jeroglíficos a MdC	hieroocr — hieroglyph OCR to MdC	hieroocr — OCR des hiéroglyphes en MdC	hieroocr — Hieroglyphen-OCR nach MdC
-Por renglón: jeroglíficos · transliteración · traducción de cada palabra · traducción del renglón. En gris, lo leído automáticamente con el diccionario.	Per line: hieroglyphs · transliteration · translation of each word · translation of the line. In grey, what was read automatically with the dictionary.	Par ligne : hiéroglyphes · translittération · traduction de chaque mot · traduction de la ligne. En gris, ce qui a été lu automatiquement avec le dictionnaire.	Pro Zeile: Hieroglyphen · Transliteration · Übersetzung jedes Wortes · Übersetzung der Zeile. In Grau, was automatisch mit dem Wörterbuch gelesen wurde.
+Por renglón: jeroglíficos · transliteración · traducción de cada palabra · traducción del renglón.	Per line: hieroglyphs · transliteration · translation of each word · translation of the line.	Par ligne : hiéroglyphes · translittération · traduction de chaque mot · traduction de la ligne.	Pro Zeile: Hieroglyphen · Transliteration · Übersetzung jedes Wortes · Übersetzung der Zeile.
 Página	Page	Page	Seite
 %.0f %% de coincidencia	%.0f %% match	%.0f %% de correspondance	%.0f %% Übereinstimmung
 No hay renglones reconocidos.	There are no recognized lines.	Aucune ligne reconnue.	Keine erkannten Zeilen.
