@@ -1,0 +1,41 @@
+HieroOCR para Linux (x86_64)
+============================
+
+OCR de jeroglíficos egipcios impresos con salida en Manuel de Codage (MdC), con el
+diccionario y el corpus de OpenGlyph.
+
+Dos formas de usarlo
+--------------------
+- HieroOCR-linux-x86_64.AppImage: un solo archivo.
+    chmod +x HieroOCR-linux-x86_64.AppImage
+    ./HieroOCR-linux-x86_64.AppImage                 abre la interfaz
+  (si el sistema no tiene FUSE: ./HieroOCR-linux-x86_64.AppImage --appimage-extract-and-run)
+- HieroOCR-linux-x86_64.tar.gz: la misma aplicación en una carpeta.
+    tar xzf HieroOCR-linux-x86_64.tar.gz && cd HieroOCR
+    ./hieroocr                                       abre la interfaz
+
+Arrastra a la ventana una imagen (JPG, PNG...) o un PDF. Pulsa D para el diccionario.
+
+Línea de órdenes (con el AppImage, o con ./hieroocr en la carpeta):
+
+    hieroocr -p 71-92 libro.pdf -o texto.mdc     reconocer páginas de un PDF
+    hieroocr -g libro.pdf                        abrir un PDF en la interfaz
+    hieroocr -B foto.jpg                         foto de una página (corrige la luz)
+    hieroocr --buscar "G17 D21"                  buscar signos en el diccionario
+    hieroocr -h                                  todas las opciones
+
+hierorecon reconstruye una pieza rota a partir de las fotos de sus fragmentos:
+    ./hierorecon -o pieza.png trozo1.jpg trozo2.jpg trozo3.jpg
+    (con el AppImage: ./HieroOCR-linux-x86_64.AppImage hierorecon -o pieza.png ...)
+
+Contenido
+---------
+usr/bin/hieroocr        el programa
+usr/bin/hierorecon      reconstrucción de piezas a partir de fragmentos
+usr/bin/libpdfium.so    PDFium, para leer los PDF (BSD / Apache 2.0)
+usr/lib/                SDL2, SDL2_image, SDL2_ttf y sus dependencias
+usr/bin/datos/          modelo, lista de Gardiner, diccionario y corpus de OpenGlyph
+                        (LGPL) y las fuentes Noto Sans Egyptian Hieroglyphs y DejaVu Sans (OFL)
+usr/bin/licencias/      licencias
+
+Código fuente: https://github.com/Chusogar/HieroOCR

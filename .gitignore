@@ -15,3 +15,9 @@ apple/*.zip
 apple/*.ipa
 apple/*.dmg
 apple/HieroOCR.app/
+linux/dep/
+linux/AppDir/
+linux/AppRun
+linux/hieroocr.desktop
+linux/hieroocr.png
+linux/HieroOCR-linux-*
