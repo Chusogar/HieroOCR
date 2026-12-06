@@ -294,6 +294,20 @@ int  project_load(Doc *d, Options *o, const TemplateSet *ts, const char *path,
 void project_path(const Doc *d, const char *mdc_path, int mobile, char *out, size_t n);
 void page_map_components(Page *p);   /* tinta -> signos, tras poner signos guardados */
 
+/* idioma.c: idioma de la interfaz. T("texto en castellano") -> su traducción. */
+enum { LANG_ES, LANG_EN, LANG_FR, LANG_DE, NLANG };
+#if defined(__GNUC__) || defined(__clang__)
+/* (format_arg: T("%d signos") se comprueba como formato, igual que el literal) */
+const char *T(const char *es) __attribute__((format_arg(1)));
+#else
+const char *T(const char *es);
+#endif
+void lang_init(void);
+int  lang_get(void);
+void lang_set(int l);
+const char *lang_name(int l);
+const char *lang_code(int l);
+
 /* plantilla.c: plantilla de lectura en HTML (imagen, transliteración, palabras, traducción) */
 int  plantilla_html(const Doc *d, const Options *o, const char *path, const char *title, int *nlines);
 int  plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *title, int *nlines);

@@ -65,6 +65,16 @@ public class HieroActivity extends SDLActivity {
 
     /** Entrega imágenes ya preparadas (o un aviso) a la interfaz SDL (src/android.c). */
     public static native void nativeRequest(int kind, String[] files, String msg);
+    /** Texto de la interfaz en el idioma elegido (idioma.c). */
+    public static native String nativeT(String es);
+
+    static String t(String es) {
+        try {
+            return nativeT(es);
+        } catch (Throwable e) {   // (la biblioteca aún no está cargada)
+            return es;
+        }
+    }
 
     @Override
     protected String[] getLibraries() {
@@ -199,7 +209,7 @@ public class HieroActivity extends SDLActivity {
             try {
                 self.startActivityForResult(i, REQ_OPEN);
             } catch (ActivityNotFoundException e) {
-                status("No hay ninguna aplicación para elegir archivos.");
+                status(t("No hay ninguna aplicación para elegir archivos."));
             }
         });
     }
@@ -226,7 +236,7 @@ public class HieroActivity extends SDLActivity {
         try {
             startActivityForResult(i, REQ_CAMERA);
         } catch (ActivityNotFoundException e) {
-            status("Este dispositivo no tiene aplicación de cámara.");
+            status(t("Este dispositivo no tiene aplicación de cámara."));
         }
     }
 
@@ -237,10 +247,10 @@ public class HieroActivity extends SDLActivity {
             ClipboardManager cb = (ClipboardManager) self.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cb != null)
                 cb.setPrimaryClip(ClipData.newPlainText("MdC", text));
-            Toast.makeText(self, "MdC copiado al portapapeles", Toast.LENGTH_SHORT).show();
+            Toast.makeText(self, t("MdC copiado al portapapeles"), Toast.LENGTH_SHORT).show();
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_SUBJECT, "Texto jeroglífico en MdC");
+            i.putExtra(Intent.EXTRA_SUBJECT, t("Texto jeroglífico en MdC"));
             if (text.length() < 100000)
                 i.putExtra(Intent.EXTRA_TEXT, text);
             try {
@@ -251,9 +261,9 @@ public class HieroActivity extends SDLActivity {
                 Log.w(TAG, "no se puede adjuntar " + path, e);
             }
             try {
-                self.startActivity(Intent.createChooser(i, "Compartir el MdC"));
+                self.startActivity(Intent.createChooser(i, t("Compartir el MdC")));
             } catch (ActivityNotFoundException e) {
-                status("MdC guardado en " + path);
+                status(t("MdC guardado en ") + path);
             }
         });
     }
@@ -267,16 +277,16 @@ public class HieroActivity extends SDLActivity {
             boolean pdf = low.endsWith(".pdf"), html = pdf || low.endsWith(".html");   // html: una plantilla
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType(pdf ? "application/pdf" : html ? "text/html" : "application/octet-stream");
-            i.putExtra(Intent.EXTRA_SUBJECT, html ? "Plantilla de lectura de HieroOCR" : "Proyecto de HieroOCR");
+            i.putExtra(Intent.EXTRA_SUBJECT, html ? t("Plantilla de lectura de HieroOCR") : t("Proyecto de HieroOCR"));
             try {
                 Uri uri = FileProvider.getUriForFile(self, self.getPackageName() + ".archivos", new File(path));
                 i.putExtra(Intent.EXTRA_STREAM, uri);
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                self.startActivity(Intent.createChooser(i, html ? "Abrir, guardar o compartir la plantilla"
-                                                              : "Guardar o compartir el proyecto"));
+                self.startActivity(Intent.createChooser(i, html ? t("Abrir, guardar o compartir la plantilla")
+                                                              : t("Guardar o compartir el proyecto")));
             } catch (IllegalArgumentException | ActivityNotFoundException e) {
                 Log.w(TAG, "no se puede compartir " + path, e);
-                status((html ? "Plantilla guardada en " : "Proyecto guardado en ") + path);
+                status((html ? t("Plantilla guardada en ") : t("Proyecto guardado en ")) + path);
             }
         });
     }
@@ -307,7 +317,7 @@ public class HieroActivity extends SDLActivity {
             final File f = photoFile;
             worker.execute(() -> importImage(f, true));
         } else if (req == REQ_OPEN || req == REQ_CAMERA) {
-            status("Cancelado.");
+            status(t("Cancelado."));
         }
     }
 
@@ -331,7 +341,7 @@ public class HieroActivity extends SDLActivity {
     private void importUri(Uri uri) {
         String name = displayName(uri).toLowerCase(Locale.ROOT);
         String mime = getContentResolver().getType(uri);
-        status("Leyendo " + displayName(uri) + "...");
+        status(t("Leyendo ") + displayName(uri) + "...");
         try {
             File dir = new File(getCacheDir(), "entrada");
             dir.mkdirs();
@@ -391,7 +401,7 @@ public class HieroActivity extends SDLActivity {
                 importImage(dst, true);
         } catch (Exception e) {
             Log.e(TAG, "importación fallida", e);
-            status("No se puede abrir el archivo: " + e.getMessage());
+            status(t("No se puede abrir el archivo: ") + e.getMessage());
         }
     }
 
@@ -402,7 +412,7 @@ public class HieroActivity extends SDLActivity {
             bo.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(src.getPath(), bo);
             if (bo.outWidth <= 0 || bo.outHeight <= 0) {
-                status("El archivo no es una imagen que se pueda leer.");
+                status(t("El archivo no es una imagen que se pueda leer."));
                 return;
             }
             int sample = 1;
@@ -412,7 +422,7 @@ public class HieroActivity extends SDLActivity {
             bo.inSampleSize = sample;
             Bitmap bmp = BitmapFactory.decodeFile(src.getPath(), bo);
             if (bmp == null) {
-                status("No se puede decodificar la imagen.");
+                status(t("No se puede decodificar la imagen."));
                 return;
             }
             Matrix m = new Matrix();
@@ -447,10 +457,10 @@ public class HieroActivity extends SDLActivity {
             bmp.recycle();
             nativeRequest(photo ? K_PHOTO : K_DOCUMENT, new String[] { out.getPath() }, "");
         } catch (OutOfMemoryError e) {
-            status("La imagen es demasiado grande.");
+            status(t("La imagen es demasiado grande."));
         } catch (Exception e) {
             Log.e(TAG, "imagen fallida", e);
-            status("No se puede abrir la imagen: " + e.getMessage());
+            status(t("No se puede abrir la imagen: ") + e.getMessage());
         }
     }
 
@@ -479,7 +489,7 @@ public class HieroActivity extends SDLActivity {
              PdfRenderer r = new PdfRenderer(fd)) {
             n = r.getPageCount();
         } catch (Exception e) {
-            status("No se puede abrir el PDF: " + e.getMessage());
+            status(t("No se puede abrir el PDF: ") + e.getMessage());
             return;
         }
         final int total = n;
@@ -492,14 +502,14 @@ public class HieroActivity extends SDLActivity {
         input.setText(total <= 5 ? "1-" + total : "1");
         input.setSelectAllOnFocus(true);
         new AlertDialog.Builder(this)
-            .setTitle("PDF de " + total + " páginas")
-            .setMessage("¿Qué páginas quieres reconocer? Por ejemplo: 7, 71-92, 71- o 3,5,7-9")
+            .setTitle(String.format(Locale.ROOT, t("PDF de %d páginas"), total))
+            .setMessage(t("¿Qué páginas quieres reconocer? Por ejemplo: 7, 71-92, 71- o 3,5,7-9"))
             .setView(input)
-            .setPositiveButton("Aceptar", (d, w) -> {
+            .setPositiveButton(t("Aceptar"), (d, w) -> {
                 String spec = input.getText().toString();
                 worker.execute(() -> renderPdf(pdf, spec, total));
             })
-            .setNegativeButton("Cancelar", (d, w) -> status("Cancelado."))
+            .setNegativeButton(t("Cancelar"), (d, w) -> status(t("Cancelado.")))
             .show();
     }
 
@@ -529,11 +539,11 @@ public class HieroActivity extends SDLActivity {
         try {
             pages = parsePages(spec, total);
         } catch (NumberFormatException e) {
-            status("Rango de páginas no válido: " + spec);
+            status(t("Rango de páginas no válido: ") + spec);
             return;
         }
         if (pages.isEmpty()) {
-            status("Ninguna de esas páginas está en el PDF (tiene " + total + ").");
+            status(String.format(Locale.ROOT, t("Ninguna de esas páginas está en el PDF (tiene %d)."), total));
             return;
         }
         File dir = freshDir("pdf");
@@ -542,7 +552,7 @@ public class HieroActivity extends SDLActivity {
              PdfRenderer r = new PdfRenderer(fd)) {
             int k = 0;
             for (int p : pages) {
-                status(String.format(Locale.ROOT, "Rasterizando la página %d (%d de %d)...", p, ++k, pages.size()));
+                status(String.format(Locale.ROOT, t("Rasterizando la página %d (%d de %d)..."), p, ++k, pages.size()));
                 try (PdfRenderer.Page page = r.openPage(p - 1)) {
                     float s = PDF_DPI / 72f;
                     float big = Math.max(page.getWidth(), page.getHeight()) * s;
@@ -562,11 +572,11 @@ public class HieroActivity extends SDLActivity {
                 }
             }
         } catch (OutOfMemoryError e) {
-            status("Sin memoria al rasterizar el PDF.");
+            status(t("Sin memoria al rasterizar el PDF."));
             return;
         } catch (Exception e) {
             Log.e(TAG, "PDF fallido", e);
-            status("No se puede rasterizar el PDF: " + e.getMessage());
+            status(t("No se puede rasterizar el PDF: ") + e.getMessage());
             return;
         }
         nativeRequest(K_DOCUMENT, files.toArray(new String[0]), "");
