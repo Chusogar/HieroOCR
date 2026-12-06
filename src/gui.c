@@ -4484,6 +4484,8 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         }
         if (o->screenshot) {   /* modo de prueba del buscador y de la selección múltiple */
             const char *ns = getenv("HIEROOCR_PRUEBA_SELECCION"), *q = getenv("HIEROOCR_PRUEBA_BUSCAR");
+            if ((ns || getenv("HIEROOCR_PRUEBA_TRADUCCION")) && g->sel < 0 && cur_page(g) && cur_page(g)->processed)
+                g->sel = next_glyph(cur_page(g), 0, 1);   /* sin selección: el primer signo */
             if (ns && g->sel >= 0 && g->nmsel <= 1) {
                 g->nmsel = 0;
                 g->msel[g->nmsel++] = g->sel;

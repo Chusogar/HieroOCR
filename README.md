@@ -729,13 +729,14 @@ Cada renglón reconocido es un recuadro con **cuatro bandas**:
 3. la traducción de cada palabra, justo debajo de la suya;
 4. la traducción del renglón entero.
 
-Las palabras son las traducciones puestas en la página; en los signos que no cubre
-ninguna se pone la lectura automática del diccionario, en gris. La cuarta banda sale
+Las bandas 2 y 3 sólo llevan lo que se ha transliterado o traducido en la página
+(Diccionario → **Poner en la página**); los signos sin transliterar ni traducir dejan
+su casilla en blanco para escribirla a mano. La cuarta banda sale
 del corpus de OpenGlyph cuando el renglón se parece mucho (80 % o más) a uno traducido,
 con su referencia; si no, queda en blanco para escribirla a mano.
 
 Como en hieroglyphs.ai, bajo el signo hay una **barra de búsqueda** con los signos
-seleccionados dibujados: **Buscar** abre el diccionario y el corpus de OpenGlyph con esa
+seleccionados dibujados: **Buscar** abre el diccionario de OpenGlyph con esa
 secuencia, y tocar una palabra de los resultados la aplica a los signos. Con **Varios**,
 cada toque añade o quita un signo (o se arrastra un rectángulo sobre varios). Debajo, el
 renglón (o la columna) aparece como una fila de **códigos que se pueden tocar**, con
