@@ -671,7 +671,9 @@ dentro pasa a ser un solo signo (los signos que tenían su centro dentro se unen
 recogen los trozos que se habían descartado como motas). Después se abre el campo
 **Código Gardiner**, con los candidatos ya calculados para el nuevo signo y el botón
 **Lista de Gardiner**; al aceptar, el signo queda corregido (azul) y, con *Aprender*,
-se guarda como plantilla. Funciona en una página o zona ya reconocida.
+se guarda como plantilla. Si el rectángulo cae en una página aún sin reconocer, o
+fuera de la zona reconocida, primero se reconoce alrededor del signo (el signo y un
+margen, como con **Zona**) y después se marca; se puede deshacer.
 
 ![Marcar signo: tres trazos que la segmentación había separado, marcados como un solo signo; sale el campo Código Gardiner y el primer candidato es Z3](docs/capturas/marcar-signo.png)
 
