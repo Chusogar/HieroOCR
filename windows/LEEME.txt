@@ -32,7 +32,8 @@ hierorecon.exe          reconstrucción de piezas a partir de fragmentos
 SDL2*.dll               SDL2, SDL2_image, SDL2_ttf (licencia zlib)
 pdfium.dll              PDFium, para leer los PDF (BSD / Apache 2.0)
 datos/                  modelo, lista de Gardiner, diccionario y corpus de OpenGlyph
-                        (LGPL) y la fuente Noto Sans Egyptian Hieroglyphs (OFL)
+                        (LGPL), la fuente Noto Sans Egyptian Hieroglyphs (OFL) y
+                        NewGardiner (OFL) para los signos de la lista extendida
 licencias/              licencias de todo lo anterior
 
 Código fuente: https://github.com/Chusogar/HieroOCR

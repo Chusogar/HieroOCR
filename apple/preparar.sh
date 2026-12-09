@@ -31,7 +31,7 @@ clone freetype "$FT_BRANCH" "$DEPS/SDL_ttf/external/freetype"
 DATOS=$DEPS/datos
 mkdir -p "$DATOS"
 cp ../datos/modelo.hmod ../datos/gardiner.tsv ../datos/openglyph_diccionario.tsv ../datos/openglyph_corpus.tsv \
-   ../datos/openglyph_textos.tsv ../datos/mdc_fonetico.tsv "$DATOS"/
+   ../datos/openglyph_textos.tsv ../datos/mdc_fonetico.tsv ../datos/NewGardiner.ttf "$DATOS"/
 # (el modelo entrenado con fotografías no se distribuye: INCLUIR_MODELO_FOTOS=1 para uso propio)
 if [ "${INCLUIR_MODELO_FOTOS:-0}" = 1 ] && [ -f ../datos/modelo_fotos.hmod ]; then
     cp ../datos/modelo_fotos.hmod "$DATOS"/

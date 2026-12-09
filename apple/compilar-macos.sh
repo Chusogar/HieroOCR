@@ -31,6 +31,7 @@ cp deps/SDL/LICENSE.txt "$R/licencias/SDL2.txt"
 cp deps/SDL_image/LICENSE.txt "$R/licencias/SDL2_image.txt"
 cp deps/SDL_ttf/LICENSE.txt "$R/licencias/SDL2_ttf.txt"
 cp ../OpenGlyph/licenses/LICENSE.txt "$R/licencias/OpenGlyph.txt"
+cp ../datos/NewGardiner-OFL.txt "$R/licencias/NewGardiner.txt"
 cp ../OpenGlyph/licenses/COPYING.LIB "$R/licencias/OpenGlyph-LGPL.txt"
 # firma ad hoc (sin ella macOS no abre programas arm64); sin notarizar
 codesign --force --deep --sign - "$APP"

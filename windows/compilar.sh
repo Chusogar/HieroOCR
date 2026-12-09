@@ -44,7 +44,8 @@ $CC -O2 -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE $INC $LIBFILES "$RAIZ/src/recon
 cp "$DEP/SDL2-$SDL/$P/bin/SDL2.dll" "$DEP/SDL2_image-$IMG/$P/bin/SDL2_image.dll" \
    "$DEP/SDL2_ttf-$TTF/$P/bin/SDL2_ttf.dll" "$DEP/pdfium/bin/pdfium.dll" "$OUT/"
 cp "$RAIZ"/datos/modelo.hmod "$RAIZ"/datos/gardiner.tsv "$RAIZ"/datos/openglyph_*.tsv \
-   "$RAIZ"/datos/mdc_fonetico.tsv "$OUT/datos/"
+   "$RAIZ"/datos/mdc_fonetico.tsv "$RAIZ"/datos/NewGardiner.ttf "$OUT/datos/"
+cp "$RAIZ"/datos/NewGardiner-OFL.txt "$OUT/licencias/NewGardiner.txt"
 FUENTE=NotoSansEgyptianHieroglyphs-Regular.ttf
 if [ -f "$RAIZ/android/app/src/main/assets/datos/$FUENTE" ]; then
     cp "$RAIZ/android/app/src/main/assets/datos/$FUENTE" "$OUT/datos/"

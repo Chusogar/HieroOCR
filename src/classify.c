@@ -319,27 +319,72 @@ static const char *common_signs[] = {
 
 static SignInfo *g_signs;
 static int g_nsigns;
+static int *g_hash;                 /* índice de g_signs por código, o -1 */
+static unsigned g_hsize;
+typedef struct { char code[8]; char name[64]; } SignGroup;
+static SignGroup *g_groups;
+static int g_ngroups;
 
 static void copy_field(char *dst, size_t n, const char *src)
 {
     snprintf(dst, n, "%s", src ? src : "");
+    /* no dejar un carácter UTF-8 a medias al recortar */
+    size_t l = strlen(dst);
+    if (src && strlen(src) >= n && l > 0) {
+        size_t k = l;
+        while (k > 0 && ((unsigned char)dst[k - 1] & 0xC0) == 0x80)
+            k--;
+        if (k > 0 && ((unsigned char)dst[k - 1] & 0x80))
+            dst[k - 1] = 0;
+    }
 }
 
+static unsigned code_hash(const char *s)
+{
+    unsigned h = 2166136261u;
+    for (; *s; s++)
+        h = (h ^ (unsigned char)*s) * 16777619u;
+    return h;
+}
+
+static void build_sign_hash(void)
+{
+    free(g_hash);
+    g_hsize = 1;
+    while (g_hsize < (unsigned)g_nsigns * 2 + 16)
+        g_hsize <<= 1;
+    g_hash = malloc(sizeof(int) * g_hsize);
+    if (!g_hash)
+        return;
+    for (unsigned i = 0; i < g_hsize; i++)
+        g_hash[i] = -1;
+    for (int i = 0; i < g_nsigns; i++) {
+        unsigned h = code_hash(g_signs[i].code) & (g_hsize - 1);
+        while (g_hash[h] >= 0) {
+            if (strcmp(g_signs[g_hash[h]].code, g_signs[i].code) == 0)
+                break;              /* repetido: vale el primero */
+            h = (h + 1) & (g_hsize - 1);
+        }
+        if (g_hash[h] < 0)
+            g_hash[h] = i;
+    }
+}
+
+/* Columnas: código, Unicode, sección, fonética, descripción, origen, grupo, forma,
+ * tamaño. Las líneas «#grupo<TAB>A-01<TAB>nombre» dan el nombre de cada subgrupo. */
 int signs_load(const char *path)
 {
     FILE *f = fopen(path, "r");
     if (!f)
         return -1;
-    char line[1024];
-    int cap = 0;
+    char line[2048];
+    int cap = 0, gcap = 0;
     while (fgets(line, sizeof line, f)) {
-        if (line[0] == '#' || line[0] == '\n')
-            continue;
         line[strcspn(line, "\r\n")] = 0;
-        char *fld[6] = {0};
+        char *fld[9] = {0};
         int nf = 0;
         char *s = line;
-        while (nf < 6) {
+        while (nf < 9) {
             fld[nf++] = s;
             char *tab = strchr(s, '\t');
             if (!tab)
@@ -347,6 +392,18 @@ int signs_load(const char *path)
             *tab = 0;
             s = tab + 1;
         }
+        if (strcmp(fld[0], "#grupo") == 0 && nf >= 3) {
+            if (g_ngroups == gcap) {
+                gcap = gcap ? gcap * 2 : 512;
+                g_groups = realloc(g_groups, sizeof(SignGroup) * (size_t)gcap);
+            }
+            SignGroup *sg = &g_groups[g_ngroups++];
+            copy_field(sg->code, sizeof sg->code, fld[1]);
+            copy_field(sg->name, sizeof sg->name, fld[2]);
+            continue;
+        }
+        if (line[0] == '#' || line[0] == 0)
+            continue;
         if (nf < 2 || !valid_code(fld[0]))
             continue;
         if (g_nsigns == cap) {
@@ -360,8 +417,16 @@ int signs_load(const char *path)
         copy_field(si->section, sizeof si->section, nf > 2 ? fld[2] : "");
         copy_field(si->phon, sizeof si->phon, nf > 3 ? fld[3] : "");
         copy_field(si->desc, sizeof si->desc, nf > 4 ? fld[4] : "");
+        copy_field(si->group, sizeof si->group, nf > 6 ? fld[6] : "");
+        if (nf > 7)
+            si->shape = !strcmp(fld[7], "alto") ? 'v' : !strcmp(fld[7], "ancho") ? 'h' :
+                        !strcmp(fld[7], "cuadrado") ? 'c' : 0;
+        if (nf > 8)
+            si->size = !strncmp(fld[8], "peque", 5) ? 'p' : !strcmp(fld[8], "mediano") ? 'm' :
+                       !strcmp(fld[8], "grande") ? 'g' : 0;
     }
     fclose(f);
+    build_sign_hash();
     return g_nsigns;
 }
 
@@ -370,10 +435,23 @@ const SignInfo *sign_at(int i) { return (i >= 0 && i < g_nsigns) ? &g_signs[i] :
 
 const SignInfo *sign_find(const char *code)
 {
-    for (int i = 0; i < g_nsigns; i++)
-        if (strcmp(g_signs[i].code, code) == 0)
-            return &g_signs[i];
+    if (!g_hash || !code)
+        return NULL;
+    unsigned h = code_hash(code) & (g_hsize - 1);
+    while (g_hash[h] >= 0) {
+        if (strcmp(g_signs[g_hash[h]].code, code) == 0)
+            return &g_signs[g_hash[h]];
+        h = (h + 1) & (g_hsize - 1);
+    }
     return NULL;
+}
+
+const char *sign_group_name(const char *group)
+{
+    for (int i = 0; group && group[0] && i < g_ngroups; i++)
+        if (strcmp(g_groups[i].code, group) == 0)
+            return g_groups[i].name;
+    return "";
 }
 
 /* Frecuente: está en la lista usual o tiene valor fonético según Wikipedia. */

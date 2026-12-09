@@ -26,6 +26,7 @@ cp deps/SDL/LICENSE.txt "$APP/licencias/SDL2.txt"
 cp deps/SDL_image/LICENSE.txt "$APP/licencias/SDL2_image.txt"
 cp deps/SDL_ttf/LICENSE.txt "$APP/licencias/SDL2_ttf.txt"
 cp ../OpenGlyph/licenses/LICENSE.txt "$APP/licencias/OpenGlyph.txt"
+cp ../datos/NewGardiner-OFL.txt "$APP/licencias/NewGardiner.txt"
 
 
 if [ "$K" = simulador ]; then

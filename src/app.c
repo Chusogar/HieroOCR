@@ -78,6 +78,11 @@ void app_find_data(Options *o)
 {
     if (!o->font)
         o->font = first_existing(font_paths);
+    if (!o->font_ext) {
+        static const char *ext_paths[] = {"datos/NewGardiner.ttf", "NewGardiner.ttf",
+                                          "/usr/local/share/hieroocr/NewGardiner.ttf", NULL};
+        o->font_ext = first_existing(ext_paths);
+    }
     if (!o->unicode)
         o->unicode = first_existing(unicode_paths);
     if (!o->data_dir) {

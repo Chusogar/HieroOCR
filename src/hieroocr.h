@@ -112,7 +112,10 @@ typedef struct {
     uint32_t cp;
     char     section[4];
     char     phon[96];          /* valores fonéticos */
-    char     desc[96];          /* descripción */
+    char     desc[240];         /* descripción */
+    char     group[8];          /* subgrupo de Unicode (kEH_Cat), p. ej. "A-01" */
+    char     shape;             /* forma: 'v' alto y estrecho, 'h' bajo y ancho, 'c' cuadrado, 0 */
+    char     size;              /* tamaño: 'p' pequeño, 'm' mediano, 'g' grande, 0 */
 } SignInfo;
 
 enum { DIR_AUTO, DIR_LTR, DIR_RTL };
@@ -135,6 +138,7 @@ typedef struct {
     int         flatten;        /* corregir la iluminación desigual (fotos de páginas) */
     float       uncertain_thr;
     const char *font;
+    const char *font_ext;       /* fuente para los signos que no tiene «font» (NewGardiner) */
     const char *unicode;
     const char *tmpl_dir;
     const char *output;
@@ -219,6 +223,7 @@ int             signs_load(const char *path);
 int             signs_count(void);
 const SignInfo *sign_at(int i);
 const SignInfo *sign_find(const char *code);
+const char     *sign_group_name(const char *group);   /* nombre del subgrupo, o "" */
 
 /* dataset.c: conjuntos de fotos organizados por carpetas de código Gardiner */
 typedef void (*DatasetCallback)(const char *code, int index, const uint8_t *mask,
