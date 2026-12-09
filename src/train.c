@@ -345,6 +345,8 @@ int train_model(const Options *o)
         int w, h;
         uint8_t *g0 = render_glyph(ft, si->cp, &w, &h);
         if (!g0) {
+            if (si->cp >= 0x13460)   /* lista extendida: la fuente básica no la tiene */
+                continue;
             missing++;
             fprintf(stderr, "  %s (U+%05X): la fuente no tiene este signo\n", si->code, si->cp);
             continue;

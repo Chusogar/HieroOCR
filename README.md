@@ -192,8 +192,12 @@ de signos: los dibujos de la lista de Gardiner, signos impresos de una edición 
 
 ### Entrenamiento con la lista completa de Gardiner
 
-`datos/gardiner.tsv` contiene los **1072 signos de Gardiner codificados en Unicode**,
-con código, punto Unicode, sección, valores fonéticos y descripción. Sus fuentes son:
+`datos/gardiner.tsv` contiene **4499 signos**: los **1072 signos de Gardiner** del bloque
+básico de Unicode y los **3427 signos «core» de la lista extendida** (Unicode 16, bloque
+Egyptian Hieroglyphs Extended-A). Cada uno lleva código, punto Unicode, sección, valores
+fonéticos, descripción, **subgrupo** (A-01 *Man, seated*, A-02 *Man, standing*…),
+**forma** (alto y estrecho, bajo y ancho o cuadrado) y **tamaño** (pequeño, mediano o
+grande). Sus fuentes son:
 
 - [Wikipedia: *List of Egyptian hieroglyphs*](https://en.wikipedia.org/wiki/List_of_Egyptian_hieroglyphs),
   secciones A–NU9: código, Unicode, fonograma y descripción. Las 575 filas extraídas
@@ -205,6 +209,18 @@ con código, punto Unicode, sección, valores fonéticos y descripción. Sus fue
   valores fonéticos de todas las secciones.
 - `UnicodeData.txt`: códigos y puntos Unicode de las secciones O–Aa. La página de
   Wikipedia no se pudo leer más allá de NU9, así que esos signos no tienen descripción.
+- [`Unikemet.txt`](https://www.unicode.org/Public/UCD/latest/ucd/Unikemet.txt) (base de datos
+  de Unicode, licencia de Unicode): los signos de la lista extendida, con su descripción,
+  valores fonéticos y código (el de JSesh/Hieroglyphica si lo tiene, p. ej. `A124`; si no,
+  el de Unicode, p. ej. `A1D`), y el subgrupo de todos los signos (`kEH_Cat`). Los 568
+  signos «non-core» no se incluyen: no tienen descripción ni dibujo verificados.
+- [NewGardiner](https://github.com/nederhof/newgardiner) (M.-J. Nederhof, OFL 1.1): la forma
+  y el tamaño se calculan con la caja de cada signo en esta fuente, que también dibuja en
+  la interfaz los signos extendidos que Noto no tiene (`datos/NewGardiner.ttf`).
+
+La lista se regenera con `python3 herramientas/gardiner/generar.py Unikemet.txt NewGardiner.ttf`
+(conserva las filas de los signos básicos). Los signos extendidos están en la lista para
+elegirlos y buscarlos, pero el modelo de reconocimiento sigue siendo el de los básicos.
 
 Para entrenar:
 
@@ -625,7 +641,7 @@ terminal, sin `-g`, se sigue reconociendo la página entera.)
 | Ampliar la selección al signo siguiente | E |
 | Buscar la selección en OpenGlyph | B |
 | Seleccionar varios signos | Ctrl+clic (añade o quita) · Mayús+clic (tramo del renglón) · botón **Varios** (V) y tocar o arrastrar un rectángulo |
-| Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, filtro por código, valor fonético o descripción) |
+| Elegir el signo en la lista completa de Gardiner | **Escribir código** → **Lista de Gardiner** (secciones A…Aa, forma, tamaño, filtro por código, valor fonético, descripción o subgrupo; los signos salen agrupados por subgrupos) |
 | Marcar un signo completo y escribir su código | botón **Marcar signo** (K), arrastrar un rectángulo alrededor del signo y escribir el código (o **Lista de Gardiner**) |
 | Rodear signos con el dedo, el lápiz o el ratón y buscarlos | botón **Rodear** y dibujar un círculo o una elipse alrededor |
 | Escribir en la página la transliteración y la traducción | tocar una palabra del diccionario con sus signos seleccionados · **Quitar la traducción de la página** |

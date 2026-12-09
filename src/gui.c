@@ -37,8 +37,11 @@ enum {
     A_CHIP = A_HIT + MAXHITS,       /* A_CHIP + k: signo k del renglón */
     A_WORD = A_CHIP + MAXCHIP,      /* A_WORD + k: palabra k del renglón */
     A_PICK = A_WORD + MAXCHIP,      /* A_PICK + i: signo i de la lista de Gardiner */
-    A_PICK_SEC = A_PICK + 4096,     /* A_PICK_SEC + k: sección k (0: todas) */
+    A_PICK_SEC = A_PICK + 8192,     /* A_PICK_SEC + k: sección k (0: todas) */
     A_PICK_OPEN = A_PICK_SEC + 64, A_PICK_CLOSE, A_PICK_FILTER,
+    A_PICK_SHAPE,                   /* A_PICK_SHAPE + k: forma k (0: todas) */
+    A_PICK_SIZE = A_PICK_SHAPE + 4, /* A_PICK_SIZE + k: tamaño k (0: todos) */
+    A_PICK_END = A_PICK_SIZE + 4,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
     A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF, A_READ_PAGE, A_LANG,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
@@ -70,7 +73,7 @@ typedef struct {
     SDL_Renderer *ren;
     SDL_Texture  *tex;
     int           tex_w, tex_h;
-    TTF_Font     *ui, *small, *hiero;
+    TTF_Font     *ui, *small, *hiero, *hiero_ext;   /* hiero_ext: signos que no tiene hiero */
     Doc          *doc;
     int           cur;
     Options      *o;
@@ -118,6 +121,7 @@ typedef struct {
     SDL_FPoint   *lp;
     int           hits_inside;            /* los resultados son palabras dentro de lo rodeado */
     int           pick_sec;               /* sección elegida (0: todas) */
+    int           pick_shape, pick_size;  /* forma y tamaño elegidos (0: todos) */
     int           panel_full, press_in_panel;
     int           bclip_on;
     SDL_Rect      bclip;                  /* zona visible donde se registran botones */
@@ -325,8 +329,15 @@ static CacheEntry *cached(Gui *g, const char *code, char kind, SDL_Color c)
     e->t = NULL;
     if (kind == 'H') {
         uint32_t cp = ts_codepoint(g->ts, code);
-        if (cp && g->hiero) {
-            SDL_Surface *s0 = TTF_RenderGlyph32_Blended(g->hiero, cp, c);
+        if (!cp) {   /* signos de la lista que no están en el modelo (lista extendida) */
+            const SignInfo *si = sign_find(code);
+            cp = si ? si->cp : 0;
+        }
+        TTF_Font *hf = g->hiero;
+        if (cp && hf && !TTF_GlyphIsProvided32(hf, cp) && g->hiero_ext && TTF_GlyphIsProvided32(g->hiero_ext, cp))
+            hf = g->hiero_ext;
+        if (cp && hf) {
+            SDL_Surface *s0 = TTF_RenderGlyph32_Blended(hf, cp, c);
             SDL_Surface *sf = s0 ? SDL_ConvertSurfaceFormat(s0, SDL_PIXELFORMAT_RGBA32, 0) : NULL;
             if (s0)
                 SDL_FreeSurface(s0);
@@ -778,7 +789,7 @@ static int panel(Gui *g, int ww, int y0, int draw)
     Page *p = cur_page(g);
     const SDL_Color black = {20, 20, 20, 255}, grey = {90, 90, 90, 255};
     int pad = U(8), maxw = ww - 2 * pad, y = y0 + U(6);
-    char line[512];
+    char line[800];
 
     if (!p) {
         if (!g->status[0])
@@ -793,7 +804,7 @@ static int panel(Gui *g, int ww, int y0, int draw)
     if (g->sel >= 0) {
         Glyph *gl = &p->g[g->sel];
         const SignInfo *si = gl->code[0] ? sign_find(gl->code) : NULL;
-        char info[220] = "";
+        char info[360] = "";
         if (si && (si->phon[0] || si->desc[0]))
             snprintf(info, sizeof info, " · %s%s%s%s", si->desc,
                      si->phon[0] ? " [" : "", si->phon, si->phon[0] ? "]" : "");
@@ -2765,6 +2776,12 @@ static void do_action(Gui *g, int a)
         if (a >= A_PICK_SEC && a < A_PICK_OPEN) {
             g->pick_sec = a - A_PICK_SEC;
             g->ov_scroll = 0;
+        } else if (a >= A_PICK_SHAPE && a < A_PICK_SIZE) {
+            g->pick_shape = a - A_PICK_SHAPE;
+            g->ov_scroll = 0;
+        } else if (a >= A_PICK_SIZE && a < A_PICK_END) {
+            g->pick_size = a - A_PICK_SIZE;
+            g->ov_scroll = 0;
         } else if (a >= A_PICK && a < A_PICK_SEC) {   /* signo elegido en la lista */
             const SignInfo *si = sign_at(a - A_PICK);
             if (si && g->sel >= 0) {
@@ -3743,12 +3760,39 @@ static int pick_match(Gui *g, const SignInfo *si, const char *sec)
 {
     if (sec && strcmp(si->section, sec) != 0)
         return 0;
+    static const char shapes[] = {0, 'v', 'h', 'c'}, sizes[] = {0, 'p', 'm', 'g'};
+    if (g->pick_shape > 0 && g->pick_shape < 4 && si->shape != shapes[g->pick_shape])
+        return 0;
+    if (g->pick_size > 0 && g->pick_size < 4 && si->size != sizes[g->pick_size])
+        return 0;
     const char *f = g->buf;
     if (!f[0])
         return 1;
     if (strncasecmp(si->code, f, strlen(f)) == 0)
         return 1;
-    return strlen(f) >= 2 && (ci_contains(si->phon, f) || ci_contains(si->desc, f));
+    return strlen(f) >= 2 && (ci_contains(si->phon, f) || ci_contains(si->desc, f) ||
+                              ci_contains(sign_group_name(si->group), f) || strcasecmp(si->group, f) == 0);
+}
+
+/* Orden de la rejilla: por subgrupo de Unicode (A-01, A-02... A-10) y, dentro,
+ * en el orden de la lista. */
+static int group_cmp(const char *a, const char *b)
+{
+    if (!a[0] || !b[0])
+        return !a[0] - !b[0];
+    const char *da = strchr(a, '-'), *db = strchr(b, '-');
+    size_t la = da ? (size_t)(da - a) : strlen(a), lb = db ? (size_t)(db - b) : strlen(b);
+    int c = strncmp(a, b, la < lb ? la : lb);
+    if (c || la != lb)
+        return c ? c : (int)la - (int)lb;
+    return (da ? atoi(da + 1) : 0) - (db ? atoi(db + 1) : 0);
+}
+
+static int pick_order_cmp(const void *x, const void *y)
+{
+    int i = *(const int *)x, j = *(const int *)y;
+    int c = group_cmp(sign_at(i)->group, sign_at(j)->group);
+    return c ? c : i - j;
 }
 
 /* La lista completa de Gardiner: secciones, filtro y una rejilla de signos que se tocan. */
@@ -3789,30 +3833,74 @@ static void draw_picker(Gui *g, int ww, int y0, int y1)
     for (int k = 0; k < ns; k++)
         b[nb++] = (BtnSpec){sec[k], A_PICK_SEC + k + 1, g->pick_sec == k + 1 ? B_ON : B_NORMAL};
     b[nb++] = (BtnSpec){T("Cerrar"), A_PICK_CLOSE, B_PRIMARY};
-    y += flow_buttons(g, pad, y, maxw, b, nb, 1) + U(8);
+    y += flow_buttons(g, pad, y, maxw, b, nb, 1) + U(4);
 
-    /* rejilla */
+    /* forma y tamaño del signo dentro del cuadrado */
+    const char *shapes[] = {T("Todas"), T("Alto y estrecho"), T("Bajo y ancho"), T("Cuadrado")};
+    const char *sizes[] = {T("Todos"), T("Pequeño"), T("Mediano"), T("Grande")};
+    BtnSpec fb[10];
+    int nf = 0;
+    fb[nf++] = (BtnSpec){T("Forma:"), A_NONE, B_LABEL};
+    for (int k = 0; k < 4; k++)
+        fb[nf++] = (BtnSpec){shapes[k], A_PICK_SHAPE + k, g->pick_shape == k ? B_ON : B_NORMAL};
+    y += flow_buttons(g, pad, y, maxw, fb, nf, 1) + U(4);
+    nf = 0;
+    fb[nf++] = (BtnSpec){T("Tamaño:"), A_NONE, B_LABEL};
+    for (int k = 0; k < 4; k++)
+        fb[nf++] = (BtnSpec){sizes[k], A_PICK_SIZE + k, g->pick_size == k ? B_ON : B_NORMAL};
+    y += flow_buttons(g, pad, y, maxw, fb, nf, 1) + U(8);
+
+    /* rejilla, agrupada por subgrupos de Unicode (con su nombre como cabecera) */
     const char *only = g->pick_sec > 0 && g->pick_sec <= ns ? sec[g->pick_sec - 1] : NULL;
     int tw = U(74), th = U(46), lh = line_h(g->small), gap = U(5);
     int cols = (maxw + gap) / (tw + gap);
     if (cols < 1)
         cols = 1;
     tw = (maxw - (cols - 1) * gap) / cols;
-    int top = y, cellh = th + 2 * lh + U(8);
+    int top = y, cellh = th + 2 * lh + U(8), headh = line_h(g->small) + U(10);
     SDL_Rect clip = {0, top, ww, y1 - top};
     SDL_RenderSetClipRect(g->ren, &clip);
     g->bclip = clip;
     g->bclip_on = 1;
-    int k = 0;
-    for (int i = 0; i < signs_count(); i++) {
-        const SignInfo *si = sign_at(i);
-        if (!pick_match(g, si, only))
+    int n = signs_count(), k = 0;
+    int *ord = malloc(sizeof(int) * (size_t)(n ? n : 1));
+    for (int i = 0; ord && i < n; i++)
+        if (pick_match(g, sign_at(i), only))
+            ord[k++] = i;
+    if (ord)
+        qsort(ord, (size_t)k, sizeof(int), pick_order_cmp);
+    int cy = top - (int)g->ov_scroll, col = 0;
+    const char *prev = NULL;
+    for (int j = 0; ord && j < k; j++) {
+        const SignInfo *si = sign_at(ord[j]);
+        int i = ord[j];
+        if (!prev || strcmp(prev, si->group) != 0) {   /* cabecera del subgrupo */
+            if (col > 0) {
+                cy += cellh + gap;
+                col = 0;
+            }
+            if (prev)
+                cy += U(4);
+            if (cy + headh >= top && cy <= y1) {
+                const char *gn = sign_group_name(si->group);
+                char hd[120];
+                snprintf(hd, sizeof hd, "%s%s%s", si->group[0] ? si->group : T("Sin grupo"), gn[0] ? " · " : "", gn);
+                draw_text(g, g->small, pad, cy + U(4), hd, blue, maxw);
+                set_rgb(g, 200, 205, 220);
+                SDL_RenderDrawLine(g->ren, pad, cy + headh - U(2), pad + maxw, cy + headh - U(2));
+            }
+            cy += headh;
+            prev = si->group;
+        }
+        int cx = pad + col * (tw + gap);
+        int ry = cy;
+        if (++col == cols) {
+            col = 0;
+            cy += cellh + gap;
+        }
+        if (ry + cellh < top || ry > y1)
             continue;
-        int cx = pad + (k % cols) * (tw + gap), cy = top + (k / cols) * (cellh + gap) - (int)g->ov_scroll;
-        k++;
-        if (cy + cellh < top || cy > y1)
-            continue;
-        SDL_Rect r = {cx, cy, tw, cellh};
+        SDL_Rect r = {cx, ry, tw, cellh};
         int now = strcmp(si->code, cur) == 0;
         if (now) set_rgb(g, 222, 232, 250); else set_rgb(g, 255, 255, 255);
         SDL_RenderFillRect(g->ren, &r);
@@ -3838,9 +3926,12 @@ static void draw_picker(Gui *g, int ww, int y0, int y1)
             draw_text(g, g->small, r.x + (w < tw ? (tw - w) / 2 : 2), r.y + U(6) + th + lh, ph, grey, tw - 4);
         }
     }
+    free(ord);
+    if (col > 0)
+        cy += cellh + gap;
     g->bclip_on = 0;
     SDL_RenderSetClipRect(g->ren, NULL);
-    int total = ((k + cols - 1) / cols) * (cellh + gap);
+    int total = cy + (int)g->ov_scroll - top;
     float maxs = (float)(total - (y1 - top) + U(20));
     if (maxs < 0) maxs = 0;
     if (g->ov_scroll > maxs) g->ov_scroll = maxs;
@@ -4268,6 +4359,11 @@ static void render(Gui *g, const char *busy)
     int ww, wh;
     measure(g, &ww, &wh);
     g->nbtn = 0;
+    if (g->ncache > NCACHE - 512) {   /* la lista completa llena la caché: se vacía entre fotogramas */
+        for (int i = 0; i < g->ncache; i++)
+            SDL_DestroyTexture(g->cache[i].t);
+        g->ncache = 0;
+    }
     SDL_SetRenderDrawColor(g->ren, 70, 70, 74, 255);
     SDL_RenderClear(g->ren);
 
@@ -4385,6 +4481,8 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         fprintf(stderr, "Aviso: no se encontró una fuente para la interfaz (define HIEROOCR_UI_FONT).\n");
     if (o->font)
         g->hiero = TTF_OpenFont(o->font, U(44));
+    if (o->font_ext)
+        g->hiero_ext = TTF_OpenFont(o->font_ext, U(44));
 
     if (has_doc(g) && load_page(g, 0) != 0)
         fprintf(stderr, "No se puede cargar la primera página.\n");
@@ -4528,6 +4626,16 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
                 lista_hecha = 1;
                 do_action(g, A_PICK_OPEN);
                 snprintf(g->buf, sizeof g->buf, "%s", pk[0] == '-' ? "" : pk);
+                const char *ev;   /* filtros: HIEROOCR_PRUEBA_LISTA_FILTROS=sección,forma,tamaño */
+                if ((ev = getenv("HIEROOCR_PRUEBA_LISTA_FILTROS"))) {
+                    int fs = 0, ff = 0, ft = 0;
+                    sscanf(ev, "%d,%d,%d", &fs, &ff, &ft);
+                    do_action(g, A_PICK_SEC + fs);
+                    do_action(g, A_PICK_SHAPE + ff);
+                    do_action(g, A_PICK_SIZE + ft);
+                }
+                if ((ev = getenv("HIEROOCR_PRUEBA_LISTA_DESPLAZAR")))
+                    g->ov_scroll = (float)atof(ev);
             }
             const char *pe = getenv("HIEROOCR_PRUEBA_LISTA_ELEGIR");
             static int elegido;
@@ -4704,6 +4812,7 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
     if (g->ui) TTF_CloseFont(g->ui);
     if (g->small) TTF_CloseFont(g->small);
     if (g->hiero) TTF_CloseFont(g->hiero);
+    if (g->hiero_ext) TTF_CloseFont(g->hiero_ext);
     SDL_DestroyRenderer(g->ren);
     SDL_DestroyWindow(g->win);
     return 0;

@@ -34,6 +34,8 @@ cp ../datos/modelo.hmod ../datos/gardiner.tsv "$DATOS"/
 # Diccionario y corpus de OpenGlyph (OpenGlyph/exportar.py)
 cp ../datos/openglyph_diccionario.tsv ../datos/openglyph_corpus.tsv ../datos/openglyph_textos.tsv \
    ../datos/mdc_fonetico.tsv "$DATOS"/
+# NewGardiner (OFL 1.1): dibuja los signos de la lista extendida que Noto no tiene
+cp ../datos/NewGardiner.ttf "$DATOS"/
 # El modelo entrenado con fotografías (make entrenar-fotos) no se distribuye; si
 # lo tienes y quieres llevarlo en tu propio APK: INCLUIR_MODELO_FOTOS=1 ./preparar.sh
 # (también se puede cargar desde la aplicación eligiendo el archivo .hmod).
