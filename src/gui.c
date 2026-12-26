@@ -1064,9 +1064,9 @@ static void capture_begin(Gui *g, Doc *nd)
     g->o->capture = 1;
     g->lasso = 1;
     g->ldrag = g->nlp = 0;
-    g->status[0] = 0;
     if (has_doc(g))
         load_page(g, 0);
+    g->status[0] = 0;   /* (load_page avisa de que la página no está reconocida) */
 }
 
 static void capture_finish(Gui *g)

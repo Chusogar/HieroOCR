@@ -98,7 +98,7 @@ print('DOWN %d %d' % pts[0])
 for p in pts[1:]: print('MOVE %d %d' % p)
 print('UP %d %d' % pts[-1])
 " > "$DIR/circulo.txt"
-while read -r a x y; do adb shell input motionevent "$a" "$x" "$y"; done < "$DIR/circulo.txt"
+while read -r a x y; do adb shell input motionevent "$a" "$x" "$y" < /dev/null; done < "$DIR/circulo.txt"
 sleep 12
 adb exec-out screencap -p > video/4-diccionario.png
 adb shell input swipe 540 1700 540 1100 600   # ver más resultados
