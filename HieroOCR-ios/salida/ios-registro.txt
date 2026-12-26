@@ -1,0 +1,8 @@
+OpenGlyph: 12317 entradas de diccionario, 11374 renglones de corpus
+Lista de Gardiner datos/gardiner.tsv: 4499 signos
+Modelo datos/modelo.hmod: 14322 plantillas (11 variantes por signo)
+Modelo datos/modelo.hmod: 14322 plantillas
+2026-12-26 14:20:16.632 HieroOCR[22346:51816] Unbalanced calls to begin/end appearance transitions for <SDL_uikitviewcontroller: 0x102e1cc00>.
+2026-12-26 14:20:16.632 HieroOCR[22346:51816] Unbalanced calls to begin/end appearance transitions for <SDL_uikitviewcontroller: 0x102e1cc00>.
+/Users/runner/Library/Developer/CoreSimulator/Devices/E532DC3C-15C7-4959-93EC-4FB8FC0D4585/data/Containers/Data/Application/836CFFDF-B1B1-4CDA-BBB4-4B6A231220C7/Library/Caches/entrada/documento.pdf: 1 páginas (CoreGraphics)
+Rasterizando la página 1 a 300 ppp...
