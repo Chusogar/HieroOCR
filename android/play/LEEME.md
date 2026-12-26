@@ -10,6 +10,7 @@ Todo lo que va en la ficha está en esta carpeta:
 | `capturas/` | Capturas de pantalla del teléfono |
 | `PRIVACIDAD.md` | URL de la política de privacidad (enlace a este archivo en GitHub) |
 | `novedades/` | Notas de la versión (las sube el workflow) |
+| `video-flotante.mp4` | Vídeo de la declaración de *Permisos de servicios en primer plano* (proyección de pantalla). Se graba en un emulador: Actions → **Android** → *Run workflow* con «video» (rama `video-ci`) |
 
 ## 1. Una sola vez
 
