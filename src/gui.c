@@ -473,7 +473,7 @@ static int toolbar(Gui *g, int ww, int draw)
         return 0;
     if (g->can_open)
         b[n++] = (BtnSpec){T("Abrir"), A_OPEN, B_PRIMARY};
-    if (!g->mobile && !HIERO_IOS)
+    if (!HIERO_IOS)
         b[n++] = (BtnSpec){T("Flotante"), A_FLOAT, B_NORMAL};
     if (g->mobile)
         b[n++] = (BtnSpec){T("Cámara"), A_CAMERA, B_PRIMARY};
@@ -1035,6 +1035,70 @@ static int load_page(Gui *g, int i)
 static void hist_clear(Gui *g);
 
 /* Sustituye el documento abierto por otro. */
+/* Android: una foto de la pantalla, hecha por el botón flotante, sustituye un rato
+ * al documento abierto; al terminar la búsqueda se vuelve a él. */
+static Doc cap_saved;
+static int cap_saved_cur, cap_active;
+static void hist_clear(Gui *g);
+static int load_page(Gui *g, int idx);
+
+static void capture_begin(Gui *g, Doc *nd)
+{
+    hist_clear(g);
+    g->docgen++;
+    if (cap_active)
+        doc_free(g->doc);   /* otra foto sin haber terminado la anterior */
+    else
+        cap_saved = *g->doc, cap_saved_cur = g->cur;
+    cap_active = 1;
+    *g->doc = *nd;
+    g->cur = 0;
+    g->sel = -1;
+    g->editing = g->overlay = g->picker = g->corpus_ui = 0;
+    g->zoning = g->marking = g->multi = 0;
+    SDL_StopTextInput();
+    if (g->tex)
+        SDL_DestroyTexture(g->tex);
+    g->tex = NULL;
+    g->tex_w = g->tex_h = 0;
+    g->o->capture = 1;
+    g->lasso = 1;
+    g->ldrag = g->nlp = 0;
+    g->status[0] = 0;
+    if (has_doc(g))
+        load_page(g, 0);
+}
+
+static void capture_finish(Gui *g)
+{
+    if (!g->mobile) {   /* escritorio: gui_run termina y vuelve el botón */
+        g->running = 0;
+        return;
+    }
+    if (!cap_active)
+        return;
+    hist_clear(g);
+    g->docgen++;
+    doc_free(g->doc);
+    *g->doc = cap_saved;
+    memset(&cap_saved, 0, sizeof cap_saved);
+    cap_active = 0;
+    g->cur = cap_saved_cur < g->doc->np ? cap_saved_cur : 0;
+    g->sel = -1;
+    g->overlay = g->editing = 0;
+    g->o->capture = 0;
+    g->lasso = 0;
+    g->ldrag = g->nlp = 0;
+    g->status[0] = 0;
+    if (g->tex)
+        SDL_DestroyTexture(g->tex);
+    g->tex = NULL;
+    g->tex_w = g->tex_h = 0;
+    if (has_doc(g))
+        load_page(g, g->cur);
+    platform_capture_done();
+}
+
 static void replace_doc(Gui *g, Doc *nd)
 {
     hist_clear(g);
@@ -1609,7 +1673,7 @@ static void close_search(Gui *g)
     g->sedit = 0;
     SDL_StopTextInput();
     if (g->o->capture)   /* foto de la pantalla: al cerrar el diccionario vuelve el botón flotante */
-        g->running = 0;
+        capture_finish(g);
 }
 
 
@@ -2511,6 +2575,10 @@ static void do_action(Gui *g, int a)
                    "dentro será un solo signo y después escribes su código."));
         break;
     case A_FLOAT:   /* se cierra esta ventana y queda el botón flotante */
+        if (g->mobile) {   /* Android: permisos y servicio en Java */
+            platform_float();
+            break;
+        }
         g->o->floating = 1;
         g->running = 0;
         break;
@@ -2869,6 +2937,10 @@ static void handle_key(Gui *g, SDL_Keysym ks)
         return;
     }
 
+    if (g->o->capture && g->mobile && !g->overlay && (ks.sym == SDLK_ESCAPE || ks.sym == SDLK_AC_BACK)) {
+        capture_finish(g);   /* «Atrás» en la foto de la pantalla: vuelve el botón flotante */
+        return;
+    }
     if (g->picker) {   /* lista de Gardiner: se escribe en el filtro */
         size_t n = strlen(g->buf);
         if (ks.sym == SDLK_ESCAPE || ks.sym == SDLK_AC_BACK)
@@ -3005,6 +3077,14 @@ static void handle_request(Gui *g, Request *r)
             replace_doc(g, &nd);
         else
             snprintf(g->status, sizeof g->status, T("No se ha podido abrir el documento."));
+        break;
+    }
+    case REQ_CAPTURE: {   /* Android: foto de la pantalla del botón flotante */
+        Doc nd;
+        if (r->n == 1 && doc_from_files(&nd, r->files, 1, 0, 0) == 0)
+            capture_begin(g, &nd);
+        else
+            platform_capture_done();
         break;
     }
     case REQ_MODEL:
@@ -4389,7 +4469,8 @@ static void render(Gui *g, const char *busy)
     if (g->overlay)
         draw_overlay(g, ww, y0, wh);
     else if (g->o->capture) {   /* foto de la pantalla: qué hacer */
-        const char *msg = g->status[0] ? g->status
+        const char *msg = g->status[0] ? g->status : g->mobile
+            ? T("Rodea con el dedo los jeroglíficos que quieras buscar en el diccionario. Atrás: salir.")
             : T("Rodea con el ratón los jeroglíficos que quieras buscar en el diccionario. Esc: salir.");
         int maxw = (ww < U(900) ? ww : U(900)) - U(40), tw = text_w(g->ui, msg);
         if (tw > maxw) tw = maxw;
@@ -4550,7 +4631,7 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         }
         if (!g->running)
             break;
-        if (o->capture && g->overlay && !g->cap_panel) {
+        if (o->capture && !g->mobile && g->overlay && !g->cap_panel) {
             /* el diccionario, en una columna al lado contrario de lo rodeado: se vuelve a
              * ver la pantalla de verdad (el PDF) y la foto congelada desaparece */
             g->cap_panel = 1;

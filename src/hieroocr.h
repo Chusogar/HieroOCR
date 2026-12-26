@@ -167,7 +167,7 @@ typedef struct {
 } Doc;
 
 /* Petición que llega a la interfaz desde fuera (selector de archivos, cámara...). */
-enum { REQ_DOCUMENT, REQ_PHOTO, REQ_MODEL, REQ_STATUS };
+enum { REQ_DOCUMENT, REQ_PHOTO, REQ_MODEL, REQ_STATUS, REQ_CAPTURE };   /* REQ_CAPTURE: foto de la pantalla (Android) */
 typedef struct {
     int    kind;
     int    n;
@@ -323,6 +323,8 @@ int  plantilla_pdf(const Doc *d, const Options *o, const char *path, const char 
 /* gui.c */
 int      gui_run(Doc *doc, Options *o, TemplateSet *ts);   /* 2: se pidió la ventana flotante */
 int      floating_run(Options *o, TemplateSet *ts);
+void     platform_float(void);          /* Android: pone el botón flotante (permisos y servicio) */
+void     platform_capture_done(void);   /* Android: terminada la búsqueda en una foto de la pantalla */
 uint32_t gui_event_type(void);          /* evento SDL por el que llegan las peticiones */
 void     request_free(Request *r);
 

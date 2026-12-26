@@ -25,13 +25,22 @@
 
 #if defined(__ANDROID__) || HIERO_IOS
 
+/* En Android el botón flotante es un servicio de Java (FlotanteService.java) que
+ * fotografía la pantalla y la entrega a la interfaz (REQ_CAPTURE). */
 int floating_run(Options *o, TemplateSet *ts)
 {
     (void)o; (void)ts;
-    return 0;   /* en el móvil no hay otras ventanas sobre las que flotar */
+    return 0;
 }
+#if HIERO_IOS
+void platform_float(void) {}
+void platform_capture_done(void) {}
+#endif
 
 #else
+
+void platform_float(void) {}           /* en el escritorio lo hace floating_run() */
+void platform_capture_done(void) {}
 
 /* ---------- foto de la pantalla ---------- */
 

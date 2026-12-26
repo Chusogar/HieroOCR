@@ -19,6 +19,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
+import android.provider.Settings;
+import android.media.projection.MediaProjectionManager;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.util.Log;
@@ -52,16 +54,17 @@ import java.util.concurrent.Executors;
  */
 public class HieroActivity extends SDLActivity {
     private static final String TAG = "hieroocr";
-    private static final int REQ_OPEN = 4101, REQ_CAMERA = 4102;
+    private static final int REQ_OPEN = 4101, REQ_CAMERA = 4102, REQ_PROJECTION = 4103;
     private static final int MAX_SIDE = 3600;   /* píxeles: suficiente para reconocer, sin agotar memoria */
     private static final int PDF_DPI = 300;
 
     /* Tipos de petición: deben coincidir con el enum de src/hieroocr.h. */
-    static final int K_DOCUMENT = 0, K_PHOTO = 1, K_MODEL = 2, K_STATUS = 3;
+    static final int K_DOCUMENT = 0, K_PHOTO = 1, K_MODEL = 2, K_STATUS = 3, K_CAPTURE = 4;
 
     private static HieroActivity self;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private File photoFile;
+    private boolean pendingFloat;   /* esperando el permiso «Mostrar sobre otras aplicaciones» */
 
     /** Entrega imágenes ya preparadas (o un aviso) a la interfaz SDL (src/android.c). */
     public static native void nativeRequest(int kind, String[] files, String msg);
@@ -134,6 +137,12 @@ public class HieroActivity extends SDLActivity {
             uri = intent.getData();
         else if (Intent.ACTION_SEND.equals(action))
             uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        final String cap = intent.getStringExtra("captura");   /* foto de la pantalla del botón flotante */
+        if (cap != null) {
+            intent.removeExtra("captura");
+            worker.execute(() -> nativeRequest(K_CAPTURE, new String[] { cap }, ""));
+            return;
+        }
         String path = intent.getStringExtra("archivo");
         if (path != null)
             uri = Uri.fromFile(new File(path));
@@ -196,6 +205,70 @@ public class HieroActivity extends SDLActivity {
     }
 
     /* ---------- llamadas desde C (hilo de SDL) ---------- */
+
+    /* ---------- botón flotante (FlotanteService) ---------- */
+
+    public static void startFloating() {
+        if (self == null)
+            return;
+        self.runOnUiThread(() -> self.beginFloating());
+    }
+
+    private void beginFloating() {
+        if (FlotanteService.running()) {
+            moveTaskToBack(true);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            new AlertDialog.Builder(this)
+                .setTitle(t("Botón flotante"))
+                .setMessage(t("El botón flotante queda encima de las demás aplicaciones (por ejemplo, de un lector de PDF). Al tocarlo se fotografía la pantalla para rodear jeroglíficos y buscarlos en el diccionario; la foto no sale del teléfono. Activa «Mostrar sobre otras aplicaciones» para HieroOCR y vuelve."))
+                .setPositiveButton(t("Activar"), (d, w) -> {
+                    pendingFloat = true;
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                 Uri.parse("package:" + getPackageName())));
+                    } catch (ActivityNotFoundException e) {
+                        pendingFloat = false;
+                        status(t("No se puede abrir el ajuste de permisos."));
+                    }
+                })
+                .setNegativeButton(t("Cancelar"), null)
+                .show();
+            return;
+        }
+        requestProjection();
+    }
+
+    private void requestProjection() {
+        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        try {
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION);
+        } catch (ActivityNotFoundException e) {
+            status(t("No se ha podido fotografiar la pantalla."));
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingFloat && (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))) {
+            pendingFloat = false;
+            requestProjection();
+        }
+    }
+
+    /** La búsqueda en la foto de la pantalla ha terminado: HieroOCR al fondo y vuelve el botón. */
+    public static void captureDone() {
+        if (self == null)
+            return;
+        self.runOnUiThread(() -> {
+            if (FlotanteService.running()) {
+                self.moveTaskToBack(true);
+                FlotanteService.showBubble();
+            }
+        });
+    }
 
     public static void pickFile() {
         if (self == null)
@@ -316,6 +389,19 @@ public class HieroActivity extends SDLActivity {
         } else if (req == REQ_CAMERA && res == RESULT_OK && photoFile != null) {
             final File f = photoFile;
             worker.execute(() -> importImage(f, true));
+        } else if (req == REQ_PROJECTION) {
+            if (res == RESULT_OK && data != null) {
+                Intent svc = new Intent(this, FlotanteService.class);
+                svc.putExtra(FlotanteService.EXTRA_CODE, res);
+                svc.putExtra(FlotanteService.EXTRA_DATA, data);
+                if (Build.VERSION.SDK_INT >= 26)
+                    startForegroundService(svc);
+                else
+                    startService(svc);
+                moveTaskToBack(true);
+            } else {
+                status(t("Cancelado."));
+            }
         } else if (req == REQ_OPEN || req == REQ_CAMERA) {
             status(t("Cancelado."));
         }

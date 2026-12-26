@@ -457,6 +457,15 @@ Sistema → Privacidad y seguridad). En **Linux** se usa `grim` (Wayland), `gnom
 `spectacle`, `scrot` o `import` (ImageMagick), el primero que haya, o la orden de
 `HIEROOCR_CAPTURA` (`%s` es el archivo PNG); en Wayland, el botón puede no quedar encima.
 
+En **Android**, el botón **Flotante** pide dos permisos: *Mostrar sobre otras
+aplicaciones* (una vez) y el de *enviar o grabar la pantalla* (cada vez que se pone el
+botón; mientras está puesto hay una notificación). HieroOCR pasa al fondo y queda el botón
+encima del lector de PDF: al tocarlo se fotografía la pantalla, se rodean los jeroglíficos
+con el dedo y se buscan en el diccionario; con **Atrás** o al cerrar el diccionario,
+HieroOCR vuelve al fondo y reaparece el botón (el documento que estaba abierto sigue
+abierto). El botón se arrastra para moverlo y se quita con una pulsación larga o con
+**Cerrar** en la notificación.
+
 ## Reconstrucción de piezas a partir de fragmentos (`hierorecon`)
 
 `hierorecon` es un segundo programa, con la misma biblioteca, los mismos modelos y el

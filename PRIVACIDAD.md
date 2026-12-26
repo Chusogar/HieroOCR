@@ -1,6 +1,6 @@
 # Política de privacidad de HieroOCR
 
-*Última actualización: 5 de diciembre de 2026*
+*Última actualización: 26 de diciembre de 2026*
 
 [English version below](#hieroocr-privacy-policy)
 
@@ -24,6 +24,7 @@ Windows y Linux, incluida la versión distribuida en Google Play (`org.hieroocr.
 |---|---|---|
 | Imágenes, PDF y textos (MdC) que abres tú | Reconocer los jeroglíficos y mostrarlos | Solo en el dispositivo |
 | Fotos que haces con la cámara desde la aplicación | Reconocer la página fotografiada | Solo en el dispositivo |
+| Fotos de la pantalla que hace el botón flotante al tocarlo | Rodear jeroglíficos y buscarlos en el diccionario | Solo en el dispositivo; se borran al terminar |
 | Proyectos (`.hieroocr`), MdC y plantillas (`.html`) que guardas o exportas | Guardar tu trabajo | En el dispositivo, o donde tú decidas compartirlos |
 | Signos aprendidos al corregir códigos y modelos `.hmod` que importas | Mejorar el reconocimiento | Solo en el dispositivo |
 
@@ -34,6 +35,14 @@ Windows y Linux, incluida la versión distribuida en Google Play (`org.hieroocr.
   entrega a HieroOCR. HieroOCR no pide el permiso de cámara. En iOS se pide permiso para
   usar la cámara y la fototeca solo para fotografiar o abrir una página. La imagen no
   sale del dispositivo.
+- **Botón flotante y captura de pantalla:** si activas el *botón flotante*, HieroOCR pide
+  el permiso *Mostrar sobre otras aplicaciones* (para que el botón quede encima) y, cada
+  vez que lo activas, el permiso del sistema para *grabar o enviar la pantalla*
+  (MediaProjection en Android; *Grabación de pantalla* en macOS). Mientras el botón está
+  puesto se muestra una notificación. La pantalla solo se guarda cuando tocas el botón, en
+  una imagen dentro del almacenamiento privado de la aplicación, que se usa para reconocer
+  los jeroglíficos que rodeas y se sustituye en la siguiente captura. No se envía a ningún
+  sitio. El botón se quita con una pulsación larga o con *Cerrar* en la notificación.
 - **Compartir:** cuando pulsas *Compartir MdC*, *Compartir proyecto* o *Compartir
   plantilla*, se abre el menú de compartir del sistema y **tú** eliges la aplicación de
   destino (correo, Drive, etc.). Desde ese momento se aplica la política de privacidad
@@ -94,7 +103,7 @@ https://github.com/Chusogar/HieroOCR/issues.
 
 # HieroOCR Privacy Policy
 
-*Last updated: December 5, 2026*
+*Last updated: December 26, 2026*
 
 This policy explains how the **HieroOCR** app (Egyptian hieroglyph recognition and
 export to Manuel de Codage) handles data on Android, iOS, macOS, Windows and Linux,
@@ -115,6 +124,7 @@ including the version distributed on Google Play (`org.hieroocr.app`).
 |---|---|---|
 | Images, PDFs and MdC texts that you open | Recognize and display the hieroglyphs | On your device only |
 | Photos you take with the camera from the app | Recognize the photographed page | On your device only |
+| Screen captures taken by the floating button when you tap it | Circle hieroglyphs and look them up in the dictionary | On your device only; replaced or deleted after use |
 | Projects (`.hieroocr`), MdC files and templates (`.html`) you save or export | Keep your work | On your device, or wherever you choose to share them |
 | Signs learned from your corrections and `.hmod` models you import | Improve recognition | On your device only |
 
@@ -124,6 +134,14 @@ including the version distributed on Google Play (`org.hieroocr.app`).
   HieroOCR. HieroOCR does not request the camera permission. On iOS, camera and photo
   library access are requested only to photograph or open a page. The image never
   leaves the device.
+- **Floating button and screen capture:** if you turn on the *floating button*, HieroOCR
+  asks for the *Display over other apps* permission (so the button stays on top) and, each
+  time you turn it on, the system permission to *record or cast the screen* (MediaProjection
+  on Android; *Screen Recording* on macOS). A notification is shown while the button is on.
+  The screen is only saved when you tap the button, as an image in the app's private
+  storage, used to recognize the hieroglyphs you circle and replaced by the next capture. It
+  is never sent anywhere. Long-press the button or tap *Close* in the notification to remove
+  it.
 - **Sharing:** when you tap *Share MdC*, *Share project* or *Share template*, the
   system share sheet opens and **you** choose the destination app (email, Drive, etc.).
   From then on, that app's privacy policy applies.
