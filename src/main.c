@@ -121,6 +121,8 @@ static void usage(const char *prog)
         "               (umbral local, filetes, renglones y columnas)\n"
         "  --pagina     trata la imagen como página de libro impresa\n"
         "  --zona X0,Y0,X1,Y1  reconoce sólo ese rectángulo de la imagen (en píxeles)\n"
+        "  --flotante   botón siempre encima: pulsarlo fotografía la pantalla para rodear\n"
+        "               jeroglíficos (de un PDF en Acrobat, por ejemplo) y buscarlos\n"
         "  -B           corrige la iluminación desigual (fotos de páginas hechas con\n"
         "               el móvil, sombras)\n"
         "  -u           marca los signos dudosos con ++?+s en el MdC\n"
@@ -176,10 +178,12 @@ int main(int argc, char **argv)
         {"inscripcion", no_argument, NULL, 1009},
         {"pagina", no_argument, NULL, 1010},
         {"zona", required_argument, NULL, 1011},
+        {"flotante", no_argument, NULL, 1012},
         {"ayuda", no_argument, NULL, 'h'},
         {NULL, 0, NULL, 0}
     };
     const char *search = NULL;
+    int float_only = 0;   /* --flotante: al cerrar el botón se sale */
     Rect zone = {0, 0, -1, -1};
     int c;
     while ((c = getopt_long(argc, argv, "o:gr:p:f:U:t:FAj:a:RBuT:m:L:D:I:h", longopts, NULL)) != -1) {
@@ -215,6 +219,7 @@ int main(int argc, char **argv)
         case 1008: o.layout = LAYOUT_ROWS; break;
         case 1009: o.kind = KIND_INSC; break;
         case 1010: o.kind = KIND_PAGE; break;
+        case 1012: o.floating = 1; o.gui = 1; float_only = 1; break;
         case 1011:
             if (sscanf(optarg, "%d,%d,%d,%d", &zone.x0, &zone.y0, &zone.x1, &zone.y1) != 4 ||
                 zone.x1 <= zone.x0 || zone.y1 <= zone.y0) {
@@ -329,7 +334,17 @@ int main(int argc, char **argv)
 
     int rc = 0;
     if (o.gui) {
-        rc = gui_run(&doc, &o, &ts);
+        /* --flotante, o el botón «Flotante»: queda el botón y, al cerrarlo, vuelve la ventana */
+        for (;;) {
+            if (o.floating) {
+                o.floating = 0;
+                if (floating_run(&o, &ts) != 0 || float_only)
+                    break;
+            }
+            rc = gui_run(&doc, &o, &ts);
+            if (!o.floating)
+                break;
+        }
     } else {
         FILE *out = stdout;
         if (o.output && !(out = fopen(o.output, "w"))) {

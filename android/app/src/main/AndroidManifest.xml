@@ -8,6 +8,12 @@
     <!-- La cámara es opcional: se usa la aplicación de cámara del sistema, sin permiso propio -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Botón flotante: encima de las demás aplicaciones y foto de la pantalla (MediaProjection,
+         con el permiso que el usuario da cada vez que lo pone) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+
     <!-- Android 11+: poder ver la aplicación de cámara -->
     <queries>
         <intent>
@@ -51,6 +57,11 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name="org.hieroocr.app.FlotanteService"
+            android:foregroundServiceType="mediaProjection"
+            android:exported="false" />
 
         <!-- Para dar a la cámara dónde guardar la foto y compartir el .mdc -->
         <provider

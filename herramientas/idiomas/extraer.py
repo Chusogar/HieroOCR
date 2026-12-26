@@ -5,8 +5,9 @@ en el código (con sus secuencias de escape: \\n, \\", ...).
 Uso: python3 herramientas/idiomas/extraer.py      (desde la raíz del repositorio)"""
 import re, os, sys
 
-FUENTES = ["src/gui.c", "src/plantilla.c", "src/app.c", "src/apple.m",
-           "android/app/src/main/java/org/hieroocr/app/HieroActivity.java"]
+FUENTES = ["src/gui.c", "src/flotante.c", "src/plantilla.c", "src/app.c", "src/apple.m",
+           "android/app/src/main/java/org/hieroocr/app/HieroActivity.java",
+           "android/app/src/main/java/org/hieroocr/app/FlotanteService.java"]
 TSV = "herramientas/idiomas/traducciones.tsv"
 LIT = r'"((?:[^"\\\n]|\\.)*)"'
 

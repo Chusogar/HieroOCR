@@ -152,6 +152,9 @@ typedef struct {
     int         no_lm;          /* no usar el corpus para reordenar candidatos */
     int         reading;        /* --lectura: añadir la lectura de cada renglón al MdC */
     const char *data_dir;       /* carpeta con el diccionario y el corpus de OpenGlyph */
+    int         floating;       /* --flotante, o el botón «Flotante»: botón siempre encima */
+    int         capture;        /* la interfaz muestra una foto de la pantalla para rodear */
+    int         cap_rect[4];    /* la pantalla fotografiada: x, y, ancho, alto */
 } Options;
 
 /* Documento abierto: sus páginas y, si viene de un PDF, la carpeta temporal. */
@@ -164,7 +167,7 @@ typedef struct {
 } Doc;
 
 /* Petición que llega a la interfaz desde fuera (selector de archivos, cámara...). */
-enum { REQ_DOCUMENT, REQ_PHOTO, REQ_MODEL, REQ_STATUS };
+enum { REQ_DOCUMENT, REQ_PHOTO, REQ_MODEL, REQ_STATUS, REQ_CAPTURE };   /* REQ_CAPTURE: foto de la pantalla (Android) */
 typedef struct {
     int    kind;
     int    n;
@@ -318,7 +321,10 @@ int  plantilla_html(const Doc *d, const Options *o, const char *path, const char
 int  plantilla_pdf(const Doc *d, const Options *o, const char *path, const char *title, int *nlines);
 
 /* gui.c */
-int      gui_run(Doc *doc, Options *o, TemplateSet *ts);
+int      gui_run(Doc *doc, Options *o, TemplateSet *ts);   /* 2: se pidió la ventana flotante */
+int      floating_run(Options *o, TemplateSet *ts);
+void     platform_float(void);          /* Android: pone el botón flotante (permisos y servicio) */
+void     platform_capture_done(void);   /* Android: terminada la búsqueda en una foto de la pantalla */
 uint32_t gui_event_type(void);          /* evento SDL por el que llegan las peticiones */
 void     request_free(Request *r);
 

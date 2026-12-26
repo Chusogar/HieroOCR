@@ -437,6 +437,35 @@ las 26 páginas de *Los dos hermanos* de Moldenke (11 635 signos), el acierto pa
 no hacer trampa (`HIEROOCR_CORPUS_EXCLUIR="Two Brothers"`). Se desactiva con
 `--sin-corpus`; `HIEROOCR_LAMBDA` cambia el peso del corpus (0,012).
 
+### Ventana flotante: buscar jeroglíficos de cualquier programa
+
+En Windows, macOS y Linux, el botón **Flotante** (o `hieroocr --flotante`) deja en la
+pantalla un botón redondo con el ojo de Horus, **siempre encima** de las demás ventanas.
+Con un PDF abierto en Adobe Acrobat (o en cualquier otro programa):
+
+1. Pulsa el botón flotante: la pantalla se fotografía y se muestra congelada.
+2. **Rodea con el ratón** los jeroglíficos que quieras buscar. Se reconocen sólo esos
+   signos, como con **Rodear**.
+3. El diccionario se abre en una columna al lado contrario de lo rodeado, y la pantalla
+   de verdad vuelve a verse. Al cerrarlo (o con Esc) vuelve el botón flotante.
+
+El botón se mueve arrastrándolo (la posición se guarda) y se cierra con el clic derecho;
+si se abrió desde la aplicación, vuelve la ventana de HieroOCR. Conviene ampliar el PDF
+para que los signos se vean grandes en la pantalla: se reconocen mejor. En **macOS**, la
+primera vez el sistema pide permiso de *Grabación de pantalla* para HieroOCR (Ajustes del
+Sistema → Privacidad y seguridad). En **Linux** se usa `grim` (Wayland), `gnome-screenshot`,
+`spectacle`, `scrot` o `import` (ImageMagick), el primero que haya, o la orden de
+`HIEROOCR_CAPTURA` (`%s` es el archivo PNG); en Wayland, el botón puede no quedar encima.
+
+En **Android**, el botón **Flotante** pide dos permisos: *Mostrar sobre otras
+aplicaciones* (una vez) y el de *enviar o grabar la pantalla* (cada vez que se pone el
+botón; mientras está puesto hay una notificación). HieroOCR pasa al fondo y queda el botón
+encima del lector de PDF: al tocarlo se fotografía la pantalla, se rodean los jeroglíficos
+con el dedo y se buscan en el diccionario; con **Atrás** o al cerrar el diccionario,
+HieroOCR vuelve al fondo y reaparece el botón (el documento que estaba abierto sigue
+abierto). El botón se arrastra para moverlo y se quita con una pulsación larga o con
+**Cerrar** en la notificación.
+
 ## Reconstrucción de piezas a partir de fragmentos (`hierorecon`)
 
 `hierorecon` es un segundo programa, con la misma biblioteca, los mismos modelos y el
