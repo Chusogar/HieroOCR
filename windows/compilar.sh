@@ -25,7 +25,7 @@ mkdir -p "$DEP/pdfium" && tar xzf "$DEP/pdfium.tgz" -C "$DEP/pdfium"
 P=x86_64-w64-mingw32
 INC="-I$DEP/SDL2-$SDL/$P/include/SDL2 -I$DEP/SDL2_image-$IMG/$P/include/SDL2 -I$DEP/SDL2_ttf-$TTF/$P/include/SDL2"
 LIB="-L$DEP/SDL2-$SDL/$P/lib -L$DEP/SDL2_image-$IMG/$P/lib -L$DEP/SDL2_ttf-$TTF/$P/lib"
-SRC="main app image segment layout grammar project plantilla idioma classify mdc dict train dataset gui"
+SRC="main flotante app image segment layout grammar project plantilla idioma classify mdc dict train dataset gui"
 
 OUT=HieroOCR
 rm -rf "$OUT" && mkdir -p "$OUT/datos" "$OUT/licencias"
@@ -33,10 +33,10 @@ FILES=""
 for s in $SRC; do FILES="$FILES $RAIZ/src/$s.c"; done
 echo "Compilando hieroocr.exe..."
 $CC -O2 -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE $INC $FILES -o "$OUT/hieroocr.exe" \
-    $LIB -lSDL2_ttf -lSDL2_image -lSDL2 -lm -static-libgcc
+    $LIB -lSDL2_ttf -lSDL2_image -lSDL2 -lm -static-libgcc -lgdi32
 # hierorecon.exe: reconstrucción de piezas a partir de fragmentos (misma biblioteca)
 LIBFILES=""
-for s in $SRC; do [ "$s" = main ] || [ "$s" = gui ] || LIBFILES="$LIBFILES $RAIZ/src/$s.c"; done
+for s in $SRC; do [ "$s" = main ] || [ "$s" = gui ] || [ "$s" = flotante ] || LIBFILES="$LIBFILES $RAIZ/src/$s.c"; done
 echo "Compilando hierorecon.exe..."
 $CC -O2 -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE $INC $LIBFILES "$RAIZ/src/reconstruir.c" -o "$OUT/hierorecon.exe" \
     $LIB -lSDL2_ttf -lSDL2_image -lSDL2 -lm -static-libgcc

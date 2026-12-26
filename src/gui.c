@@ -43,7 +43,7 @@ enum {
     A_PICK_SIZE = A_PICK_SHAPE + 4, /* A_PICK_SIZE + k: tamaño k (0: todos) */
     A_PICK_END = A_PICK_SIZE + 4,
     A_CORPUS, A_CORPUS_CLOSE, A_CFILTER, A_READ_BACK, A_RWORDS, A_RQ_SEARCH, A_RQ_BACK, A_RQ_CLEAR,
-    A_OPEN_TEXT, A_GRAM, A_LASSO, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF, A_READ_PAGE, A_LANG,
+    A_OPEN_TEXT, A_GRAM, A_LASSO, A_FLOAT, A_ANNOT_DEL, A_MARK, A_MODEL_RESET, A_UNDO, A_REDO, A_TEMPLATE, A_TEMPLATE_HTML, A_TEMPLATE_PDF, A_READ_PAGE, A_LANG,
     A_CTEXT,                        /* A_CTEXT + t: texto t del corpus */
     A_RLINE = A_CTEXT + 8192,       /* A_RLINE + i: renglón i del lector */
     A_RSIGN = A_RLINE + 65536       /* A_RSIGN + i * 1024 + k: signo k del renglón i */
@@ -122,6 +122,7 @@ typedef struct {
     int           hits_inside;            /* los resultados son palabras dentro de lo rodeado */
     int           pick_sec;               /* sección elegida (0: todas) */
     int           pick_shape, pick_size;  /* forma y tamaño elegidos (0: todos) */
+    int           cap_panel;              /* foto de la pantalla: la ventana ya es el panel del diccionario */
     int           panel_full, press_in_panel;
     int           bclip_on;
     SDL_Rect      bclip;                  /* zona visible donde se registran botones */
@@ -468,8 +469,12 @@ static int toolbar(Gui *g, int ww, int draw)
     BtnSpec b[28];
     int n = 0;
     char pg[48], sdir[48];
+    if (g->o->capture)   /* foto de la pantalla: sólo la página, sin barra */
+        return 0;
     if (g->can_open)
         b[n++] = (BtnSpec){T("Abrir"), A_OPEN, B_PRIMARY};
+    if (!g->mobile && !HIERO_IOS)
+        b[n++] = (BtnSpec){T("Flotante"), A_FLOAT, B_NORMAL};
     if (g->mobile)
         b[n++] = (BtnSpec){T("Cámara"), A_CAMERA, B_PRIMARY};
     if (dict_loaded())
@@ -786,6 +791,8 @@ static int line_section(Gui *g, int x, int y0, int maxw, int draw)
 
 static int panel(Gui *g, int ww, int y0, int draw)
 {
+    if (g->o->capture)
+        return 0;
     Page *p = cur_page(g);
     const SDL_Color black = {20, 20, 20, 255}, grey = {90, 90, 90, 255};
     int pad = U(8), maxw = ww - 2 * pad, y = y0 + U(6);
@@ -1601,6 +1608,8 @@ static void close_search(Gui *g)
     g->overlay = 0;
     g->sedit = 0;
     SDL_StopTextInput();
+    if (g->o->capture)   /* foto de la pantalla: al cerrar el diccionario vuelve el botón flotante */
+        g->running = 0;
 }
 
 
@@ -2500,6 +2509,10 @@ static void do_action(Gui *g, int a)
         snprintf(g->status, sizeof g->status, "%s", !g->marking ? T("Marcar signo desactivado.")
                  : T("Marcar signo: arrastra un rectángulo alrededor del signo completo; toda la tinta de "
                    "dentro será un solo signo y después escribes su código."));
+        break;
+    case A_FLOAT:   /* se cierra esta ventana y queda el botón flotante */
+        g->o->floating = 1;
+        g->running = 0;
         break;
     case A_LASSO:
         g->lasso = !g->lasso;
@@ -4375,6 +4388,20 @@ static void render(Gui *g, const char *busy)
 
     if (g->overlay)
         draw_overlay(g, ww, y0, wh);
+    else if (g->o->capture) {   /* foto de la pantalla: qué hacer */
+        const char *msg = g->status[0] ? g->status
+            : T("Rodea con el ratón los jeroglíficos que quieras buscar en el diccionario. Esc: salir.");
+        int maxw = (ww < U(900) ? ww : U(900)) - U(40), tw = text_w(g->ui, msg);
+        if (tw > maxw) tw = maxw;
+        int th = draw_wrapped(g, g->ui, 0, 0, msg, (SDL_Color){0, 0, 0, 0}, tw, 4, 0);
+        SDL_Rect r = {(ww - tw) / 2 - U(16), U(14), tw + U(32), th + U(20)};
+        SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(g->ren, 28, 52, 96, 230);
+        SDL_RenderFillRect(g->ren, &r);
+        SDL_SetRenderDrawBlendMode(g->ren, SDL_BLENDMODE_NONE);
+        const SDL_Color white = {255, 255, 255, 255};
+        draw_wrapped(g, g->ui, r.x + U(16), r.y + U(10), msg, white, tw, 4, 1);
+    }
     toolbar(g, ww, 1);
     if (g->panel_h > 0) {
         SDL_Rect pr = {0, y1, ww, g->panel_h};
@@ -4446,6 +4473,14 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         sscanf(ven, "%dx%d", &W, &H);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
+    if (o->capture)   /* foto de la pantalla: encima de todo y del mismo tamaño */
+        g->win = SDL_CreateWindow("HieroOCR", o->cap_rect[0], o->cap_rect[1], o->cap_rect[2], o->cap_rect[3],
+                                  SDL_WINDOW_BORDERLESS | SDL_WINDOW_ALWAYS_ON_TOP
+#ifdef __APPLE__
+                                  | SDL_WINDOW_ALLOW_HIGHDPI
+#endif
+                                  );
+    else
     g->win = SDL_CreateWindow(T("hieroocr — OCR de jeroglíficos a MdC"), SDL_WINDOWPOS_CENTERED,
                              SDL_WINDOWPOS_CENTERED, W, H, SDL_WINDOW_RESIZABLE
 #ifdef __APPLE__
@@ -4486,6 +4521,11 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
 
     if (has_doc(g) && load_page(g, 0) != 0)
         fprintf(stderr, "No se puede cargar la primera página.\n");
+    if (o->capture) {
+        g->lasso = 1;   /* se empieza rodeando */
+        g->status[0] = 0;
+        SDL_RaiseWindow(g->win);
+    }
     if (o->open_text)   /* hieroocr -g texto.mdc */
         reader_open_file(g, o->open_text);
 #if !defined(__ANDROID__) && !HIERO_IOS
@@ -4510,6 +4550,24 @@ int gui_run(Doc *doc, Options *o, TemplateSet *ts)
         }
         if (!g->running)
             break;
+        if (o->capture && g->overlay && !g->cap_panel) {
+            /* el diccionario, en una columna al lado contrario de lo rodeado: se vuelve a
+             * ver la pantalla de verdad (el PDF) y la foto congelada desaparece */
+            g->cap_panel = 1;
+            int mx = 0, lw, lh;
+            SDL_GetMouseState(&mx, NULL);
+            SDL_GetWindowSize(g->win, &lw, &lh);
+            int pw = lw * 2 / 5;
+            if (pw < 420) pw = lw < 420 ? lw : 420;
+            if (pw > 720) pw = 720;
+            int px = o->cap_rect[0] + (mx < lw / 2 ? lw - pw : 0);
+            SDL_SetWindowSize(g->win, pw, lh);
+            SDL_SetWindowPosition(g->win, px, o->cap_rect[1]);
+            if (g->tex) {
+                SDL_DestroyTexture(g->tex);
+                g->tex = NULL;
+            }
+        }
         if (o->screenshot && has_doc(g) && g->sel < 0 && !getenv("HIEROOCR_SIN_SELECCION")) {
             g->sel = next_glyph(cur_page(g), 0, 1);   /* modo de prueba: zoom sobre el primer renglón */
             const char *z = getenv("HIEROOCR_ZOOM");

@@ -1,5 +1,6 @@
 /* Generado por herramientas/idiomas/generar.py a partir de traducciones.tsv: no editar a mano. */
 {{"Abrir", "Open", "Ouvrir", "Öffnen"}},
+{{"Flotante", "Floating", "Flottant", "Schwebend"}},
 {{"Cámara", "Camera", "Appareil photo", "Kamera"}},
 {{"Diccionario", "Dictionary", "Dictionnaire", "Wörterbuch"}},
 {{"Textos", "Texts", "Textes", "Texte"}},
@@ -230,7 +231,10 @@
 {{"(sin traducción)", "(no translation)", "(sans traduction)", "(ohne Übersetzung)"}},
 {{"%d apariciones en el corpus", "%d occurrences in the corpus", "%d occurrences dans le corpus", "%d Vorkommen im Korpus"}},
 {{"%s, renglón %d", "%s, line %d", "%s, ligne %d", "%s, Zeile %d"}},
+{{"Rodea con el ratón los jeroglíficos que quieras buscar en el diccionario. Esc: salir.", "Circle with the mouse the hieroglyphs you want to look up in the dictionary. Esc: exit.", "Entourez avec la souris les hiéroglyphes à chercher dans le dictionnaire. Échap : quitter.", "Kreise mit der Maus die Hieroglyphen ein, die du im Wörterbuch suchen willst. Esc: beenden."}},
 {{"hieroocr — OCR de jeroglíficos a MdC", "hieroocr — hieroglyph OCR to MdC", "hieroocr — OCR des hiéroglyphes en MdC", "hieroocr — Hieroglyphen-OCR nach MdC"}},
+{{"No se ha podido fotografiar la pantalla. Da permiso a HieroOCR en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla, y vuelve a abrirlo.", "The screen could not be captured. Allow HieroOCR in System Settings → Privacy & Security → Screen Recording, then open it again.", "Impossible de capturer l'écran. Autorisez HieroOCR dans Réglages Système → Confidentialité et sécurité → Enregistrement de l'écran, puis rouvrez-le.", "Der Bildschirm konnte nicht aufgenommen werden. Erlaube HieroOCR unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme und öffne es erneut."}},
+{{"No se ha podido fotografiar la pantalla.", "The screen could not be captured.", "Impossible de capturer l'écran.", "Der Bildschirm konnte nicht aufgenommen werden."}},
 {{"Por renglón: jeroglíficos · transliteración · traducción de cada palabra · traducción del renglón.", "Per line: hieroglyphs · transliteration · translation of each word · translation of the line.", "Par ligne : hiéroglyphes · translittération · traduction de chaque mot · traduction de la ligne.", "Pro Zeile: Hieroglyphen · Transliteration · Übersetzung jedes Wortes · Übersetzung der Zeile."}},
 {{"Página", "Page", "Page", "Seite"}},
 {{"%.0f %% de coincidencia", "%.0f %% match", "%.0f %% de correspondance", "%.0f %% Übereinstimmung"}},
