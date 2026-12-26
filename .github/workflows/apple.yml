@@ -13,7 +13,7 @@ jobs:
     name: macOS (universal)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Preparar (SDL2, SDL2_image, SDL2_ttf, datos)
         run: sh apple/preparar.sh
       - name: Compilar y empaquetar
@@ -28,7 +28,7 @@ jobs:
           test -s salida/pagina72.mdc && test -s salida/foto72.mdc
           perl -e "alarm 90; exec @ARGV" $B -B -g --captura salida/macos-interfaz.png android/pruebas/foto72.jpg 2>&1 | tail -5 || true
           ls -la salida
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: HieroOCR-macos
@@ -41,7 +41,7 @@ jobs:
     name: iOS (iPhone / iPad y simulador)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Preparar (SDL2, SDL2_image, SDL2_ttf, datos)
         run: sh apple/preparar.sh
       - name: Compilar para iPhone / iPad (.ipa sin firmar)
@@ -79,7 +79,7 @@ jobs:
           cp "$C/Documents/registro.txt" salida/ios-registro.txt 2>/dev/null || true
           cp "$C/Documents/salida.mdc" salida/ios-salida.mdc 2>/dev/null || true
           ls -la salida "$C/Documents" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: HieroOCR-ios
@@ -96,7 +96,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v6
         with:
           path: pub
       - name: Subir
