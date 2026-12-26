@@ -1,0 +1,24 @@
+s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+OpenGlyph: 12317 entradas de diccionario, 11374 renglones de corpus
+Lista de Gardiner datos/gardiner.tsv: 4499 signos
+Modelo datos/modelo.hmod: 14322 plantillas (11 variantes por signo)
+INFO: pixel format wanted SDL_PIXELFORMAT_RGBX8888 (2), got SDL_PIXELFORMAT_RGBX8888 (2)
+s_glBindAttribLocation: bind attrib 0 name a_position
+s_glBindAttribLocation: bind attrib 1 name a_color
+s_glBindAttribLocation: bind attrib 2 name a_texCoord
+s_glBindAttribLocation: bind attrib 0 name a_position
+s_glBindAttribLocation: bind attrib 1 name a_color
+s_glBindAttribLocation: bind attrib 2 name a_texCoord
+INFO: pixel format wanted SDL_PIXELFORMAT_RGBX8888 (2), got SDL_PIXELFORMAT_RGBX8888 (2)
+s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name localCoord
+INFO: pixel format wanted SDL_PIXELFORMAT_RGBX8888 (2), got SDL_PIXELFORMAT_RGBX8888 (2)
+s_glBindAttribLocation: bind attrib 0 name a_position
+s_glBindAttribLocation: bind attrib 1 name a_color
+s_glBindAttribLocation: bind attrib 2 name a_texCoord
+Página 1: el corpus ha cambiado 24 signos
+Página 1: 3 renglones, 100 signos
+s_glBindAttribLocation: bind attrib 0 name a_position
+s_glBindAttribLocation: bind attrib 1 name a_color
+s_glBindAttribLocation: bind attrib 2 name a_texCoord
