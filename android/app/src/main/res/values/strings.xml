@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HieroOCR</string>
+    <string name="atajo_flotante">Botón flotante</string>
+    <string name="atajo_flotante_largo">Buscar jeroglíficos de la pantalla</string>
 </resources>

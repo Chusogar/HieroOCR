@@ -41,6 +41,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Atajo «Botón flotante» (pulsación larga en el icono) -->
+            <intent-filter>
+                <action android:name="org.hieroocr.app.FLOTANTE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- "Abrir con" y "Compartir" desde otras aplicaciones -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: ['src/**', 'android/**', 'datos/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      video:
+        description: 'Grabar el vídeo del botón flotante (rama video-ci)'
+        type: boolean
+        default: false
 
 jobs:
   apk:
@@ -76,3 +81,43 @@ jobs:
           git add -A
           git commit -q -m "Capturas del emulador (${GITHUB_SHA::7})"
           git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" capturas-ci
+
+  video:
+    name: Vídeo del botón flotante
+    needs: apk
+    if: github.event_name == 'workflow_dispatch' && inputs.video
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: HieroOCR-apk
+          path: apk
+      - name: Dependencias
+        run: sudo apt-get install -y -q poppler-utils
+      - name: Activar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Grabar
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          script: sh android/pruebas/video-flotante.sh
+      - name: Publicar el vídeo en la rama video-ci
+        if: always()
+        run: |
+          cd video
+          git init -q -b video-ci
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Vídeo del botón flotante (${GITHUB_SHA::7})"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" video-ci

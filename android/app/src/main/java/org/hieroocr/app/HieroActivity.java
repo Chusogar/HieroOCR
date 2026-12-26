@@ -59,12 +59,14 @@ public class HieroActivity extends SDLActivity {
     private static final int PDF_DPI = 300;
 
     /* Tipos de petición: deben coincidir con el enum de src/hieroocr.h. */
+    static final String ACTION_FLOAT = "org.hieroocr.app.FLOTANTE";
     static final int K_DOCUMENT = 0, K_PHOTO = 1, K_MODEL = 2, K_STATUS = 3, K_CAPTURE = 4;
 
     private static HieroActivity self;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private File photoFile;
     private boolean pendingFloat;   /* esperando el permiso «Mostrar sobre otras aplicaciones» */
+    private boolean backAfterResume;   /* el botón flotante está puesto: HieroOCR pasa al fondo */
 
     /** Entrega imágenes ya preparadas (o un aviso) a la interfaz SDL (src/android.c). */
     public static native void nativeRequest(int kind, String[] files, String msg);
@@ -137,6 +139,11 @@ public class HieroActivity extends SDLActivity {
             uri = intent.getData();
         else if (Intent.ACTION_SEND.equals(action))
             uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (ACTION_FLOAT.equals(intent.getAction())) {   /* atajo «Botón flotante» del icono */
+            intent.setAction(Intent.ACTION_MAIN);
+            getWindow().getDecorView().postDelayed(this::beginFloating, 1500);
+            return;
+        }
         final String cap = intent.getStringExtra("captura");   /* foto de la pantalla del botón flotante */
         if (cap != null) {
             intent.removeExtra("captura");
@@ -252,6 +259,12 @@ public class HieroActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (backAfterResume) {
+            /* Pasar al fondo desde onActivityResult, con la actividad aún sin reanudar,
+             * deja la ventana de SDL sin responder unos segundos (ANR): se espera. */
+            backAfterResume = false;
+            getWindow().getDecorView().postDelayed(() -> moveTaskToBack(true), 700);
+        }
         if (pendingFloat && (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))) {
             pendingFloat = false;
             requestProjection();
@@ -398,7 +411,7 @@ public class HieroActivity extends SDLActivity {
                     startForegroundService(svc);
                 else
                     startService(svc);
-                moveTaskToBack(true);
+                backAfterResume = true;   /* al fondo cuando la actividad haya vuelto del todo */
             } else {
                 status(t("Cancelado."));
             }
