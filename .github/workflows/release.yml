@@ -21,12 +21,12 @@ jobs:
     name: Compilar para Windows
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: MinGW-w64
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 zip
       - name: Compilar y empaquetar
         run: sh windows/compilar.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: windows
           path: windows/HieroOCR-windows-x64.zip
@@ -36,8 +36,8 @@ jobs:
     needs: windows
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
         with:
           name: windows
       - name: Reconocer un PDF, buscar en OpenGlyph y capturar la interfaz
@@ -59,7 +59,7 @@ jobs:
           $env:SDL_VIDEODRIVER = "offscreen"
           & $exe -g --captura captura-windows.png android\pruebas\pagina72.pdf 2>$null
           if (Test-Path captura-windows.png) { Write-Host "Captura de la interfaz guardada" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: prueba-windows
@@ -72,17 +72,17 @@ jobs:
     name: Compilar para Android
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - run: sh android/preparar.sh
       - working-directory: android
         run: ./gradlew --no-daemon assembleRelease
       - run: cp android/app/build/outputs/apk/release/app-release.apk HieroOCR-android.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: android
           path: HieroOCR-android.apk
@@ -91,7 +91,7 @@ jobs:
     name: Binarios de Apple (rama apple-ci)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Tomar los de este mismo código
@@ -115,7 +115,7 @@ jobs:
           else
             echo "::warning::Los binarios de apple-ci ($msg) no son de este código: no se adjuntan. Lanza el flujo Apple y repite la release."
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: apple
           path: apple-bin/
@@ -129,8 +129,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
         with:
           path: binarios
           merge-multiple: true
