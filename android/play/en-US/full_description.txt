@@ -1,13 +1,37 @@
-HieroOCR reads a page of printed Egyptian hieroglyphic text —a camera photo, an image or a PDF— and transcribes it to Manuel de Codage (MdC), ready to paste into JSesh or any other editor.
+HieroOCR recognizes the Egyptian hieroglyphs of a printed page, a photo or a PDF and turns them into Manuel de Codage (MdC) text, with each sign's Gardiner code. It is made for students, enthusiasts and researchers of Middle Egyptian.
 
-• Opens images (JPG, PNG, WebP, HEIC…) and PDFs from your phone, SD card or Drive. For multi-page PDFs you choose which pages to recognize (7, 71-92, 3,5,7-9…).
-• Take a photo of the page with the camera: it is straightened and its lighting corrected before recognition.
-• Every sign is outlined with its Gardiner code and colored by recognition confidence. Tap a sign to see its five most likely candidates with their phonetic values, and fix it with one tap.
-• HieroOCR learns from your corrections: further pages of the same book are recognized better.
-• Built-in OpenGlyph dictionary and corpus: search for a sign or a group of signs, see which word each sign belongs to and the reading of every line. The corpus also helps to choose between similar signs.
-• Share the MdC of the whole document by email, Drive, Telegram… or copy it to the clipboard.
-• Works offline. No ads, no account and no data collection: everything is processed on your device.
+RECOGNITION
+• Open an image or a PDF, or photograph the page with the camera.
+• Use "Area" to mark the text you want to read, or choose the whole page.
+• Recognizes lines and columns in both reading directions and straightens skewed pages.
+• Works best with printed books and grammars. It also works with photos of stelae and reliefs, though with lower accuracy.
 
-Designed for hieroglyphic text printed in horizontal lines (grammars, text editions, dictionaries). Carved or painted inscriptions and columns are recognized less reliably. The interface is in Spanish.
+CORRECTION
+• Each sign is shown with its code and five candidates. Colors show how sure each reading is: green, amber or red.
+• Pick another candidate, type the code or look it up in the full Gardiner list.
+• Delete specks, merge broken signs and use "Mark sign" to outline a whole sign.
+• The app learns from your corrections.
+• Undo and Redo for your latest changes.
 
-HieroOCR uses SDL2, the OpenGlyph dictionary and corpus, and the Noto Sans Egyptian Hieroglyphs font.
+DICTIONARY AND TEXTS
+• Includes the OpenGlyph dictionary and text corpus, available offline.
+• Floating button: always on top of other apps. Open it over your PDF reader, tap it, circle the hieroglyphs with your finger and they are looked up in the dictionary.
+• Full Gardiner list: 4,499 signs, grouped by subgroup, with shape and size filters.
+• Circle signs with your finger to see the words and lines where they appear.
+• Tap a word and its transliteration and translation are written on the page, under the hieroglyphs.
+• Shows the reading of each line word by word and marks sentence starts and verbs.
+• Corpus texts and your own MdC files can be opened as a page and worked on the same way.
+
+EXPORT AND SHARE
+• MdC with transliterations and translations, compatible with JSesh.
+• .hieroocr projects with all your work.
+• Reading worksheet as PDF (A4) or HTML. Each line has four bands: the image, the transliteration, the translation of each word and the full translation.
+• Load recognition models you have trained yourself (.hmod).
+
+LANGUAGES
+Interface in English, Spanish, French and German.
+
+PRIVACY
+All recognition runs on your device. HieroOCR collects and sends no data, and has no ads, no accounts and no Internet permission.
+
+The source code and the versions for Windows, macOS, Linux and iOS are at github.com/Chusogar/HieroOCR.

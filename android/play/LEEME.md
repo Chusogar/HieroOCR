@@ -4,7 +4,7 @@ Todo lo que va en la ficha está en esta carpeta:
 
 | Archivo | Dónde va en Play Console |
 |---|---|
-| `es-ES/`, `en-US/` (`title`, `short_description`, `full_description`) | Ficha de Play Store principal (español) y traducción al inglés |
+| `es-ES/`, `en-US/`, `fr-FR/`, `de-DE/` (`title`, `short_description`, `full_description`) | Ficha de Play Store principal (español) y traducciones |
 | `icono-512.png` | Icono de la aplicación |
 | `grafico-destacado.png` (1024×500) | Gráfico de funciones |
 | `capturas/` | Capturas de pantalla del teléfono |
@@ -43,6 +43,12 @@ Todo lo que va en la ficha está en esta carpeta:
    crea una cuenta de servicio y una clave JSON; en Play Console → Usuarios y permisos →
    invítala con permiso para *Publicar en pistas de prueba* (y producción). Guarda el
    JSON en el secreto `PLAY_SERVICE_ACCOUNT_JSON`.
+
+## Ficha
+
+Actions → **Ficha de Google Play** → *Run workflow* sube los textos de cada idioma, el
+icono, el gráfico de funciones y las capturas de esta carpeta
+(`herramientas/play/subir_ficha.py`, con el secreto `PLAY_SERVICE_ACCOUNT_JSON`).
 
 ## 2. Cada versión
 

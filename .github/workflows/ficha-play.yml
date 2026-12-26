@@ -1,0 +1,19 @@
+# Sube la ficha de Google Play (textos en cada idioma, icono, gráfico de funciones y
+# capturas) desde android/play con la API de publicación. Se lanza a mano.
+name: Ficha de Google Play
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ficha:
+    name: Subir la ficha
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dependencias
+        run: pip install --quiet google-api-python-client google-auth
+      - name: Subir
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 herramientas/play/subir_ficha.py

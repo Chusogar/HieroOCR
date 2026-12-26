@@ -1,13 +1,37 @@
-HieroOCR lee una página con texto jeroglífico egipcio impreso —una foto hecha con la cámara, una imagen o un PDF— y la transcribe a Manuel de Codage (MdC), lista para pegar en JSesh u otro editor.
+HieroOCR reconoce los jeroglíficos egipcios de una página impresa, una foto o un PDF y los convierte en texto Manuel de Codage (MdC), con su código de la lista de Gardiner. Está pensada para estudiantes, aficionados e investigadores de egipcio medio.
 
-• Abre imágenes (JPG, PNG, WebP, HEIC…) y PDF del móvil, de la tarjeta o de Drive. En un PDF de varias páginas eliges cuáles reconocer (7, 71-92, 3,5,7-9…).
-• Fotografía la página con la cámara: la foto se endereza y se corrige la iluminación antes de reconocerla.
-• Cada signo aparece marcado con su código de la lista de Gardiner y coloreado según la seguridad del reconocimiento. Toca un signo para ver los cinco candidatos más probables, con su valor fonético, y corrígelo con un toque.
-• HieroOCR aprende de tus correcciones: las siguientes páginas del mismo libro se reconocen mejor.
-• Diccionario y corpus de OpenGlyph integrados: busca un signo o una combinación de signos, mira la palabra a la que pertenece cada signo y la lectura de cada renglón. El corpus ayuda además a elegir entre signos parecidos.
-• Comparte el MdC de todo el documento por correo, Drive, Telegram… o cópialo al portapapeles.
-• Funciona sin conexión. No hay anuncios, no hace falta cuenta y no recoge ningún dato: todo se procesa en el propio dispositivo.
+RECONOCIMIENTO
+• Abre una imagen o un PDF, o fotografía la página con la cámara.
+• Marca con «Zona» el texto que quieres leer, o elige la página entera.
+• Reconoce renglones y columnas, en los dos sentidos de lectura, y endereza las páginas torcidas.
+• Funciona sobre todo con libros y gramáticas impresas. Con fotos de estelas y relieves también funciona, pero acierta menos.
 
-Pensado para texto jeroglífico impreso en renglones horizontales (gramáticas, ediciones de textos, diccionarios). Las inscripciones talladas o pintadas y la escritura en columnas se reconocen peor.
+CORRECCIÓN
+• Cada signo aparece con su código y cinco candidatos. Los colores indican la seguridad de cada lectura: verde, ámbar o rojo.
+• Puedes elegir otro candidato, escribir el código o buscarlo en la lista completa de Gardiner.
+• Puedes borrar motas, unir signos partidos y usar «Marcar signo» para indicar un signo completo.
+• La app aprende de tus correcciones.
+• Deshacer y Rehacer para los últimos cambios.
 
-HieroOCR usa SDL2, el diccionario y el corpus de OpenGlyph y la fuente Noto Sans Egyptian Hieroglyphs.
+DICCIONARIO Y TEXTOS
+• Incluye el diccionario y el corpus de textos de OpenGlyph, consultables sin conexión.
+• Ventana flotante: un botón siempre encima de las demás aplicaciones. Ábrelo sobre tu lector de PDF, tócalo, rodea los jeroglíficos con el dedo y se buscan en el diccionario.
+• Lista de Gardiner completa: 4499 signos, agrupados por subgrupos y con filtros de forma y tamaño.
+• Rodea signos con el dedo y verás las palabras y los renglones donde aparecen.
+• Al tocar una palabra, su transliteración y su traducción se escriben sobre la página, bajo los jeroglíficos.
+• Muestra la lectura del renglón por palabras y marca los inicios de frase y los verbos.
+• Los textos del corpus y tus archivos MdC se pueden abrir como una página y trabajar con ellos igual.
+
+EXPORTAR Y COMPARTIR
+• MdC con transliteraciones y traducciones, compatible con JSesh.
+• Proyectos .hieroocr con todo tu trabajo.
+• Plantilla de lectura en PDF (A4) o HTML. Cada renglón tiene cuatro bandas: la imagen, la transliteración, la traducción de cada palabra y la traducción completa.
+• Puedes cargar modelos de reconocimiento entrenados por ti (.hmod).
+
+IDIOMAS
+Interfaz en castellano, inglés, francés y alemán.
+
+PRIVACIDAD
+Todo el reconocimiento se hace en tu dispositivo. HieroOCR no recoge ni envía ningún dato y no tiene publicidad, cuentas ni permiso de acceso a Internet.
+
+El código fuente y las versiones para Windows, macOS, Linux e iOS están en github.com/Chusogar/HieroOCR.
