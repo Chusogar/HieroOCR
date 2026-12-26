@@ -59,6 +59,7 @@ public class HieroActivity extends SDLActivity {
     private static final int PDF_DPI = 300;
 
     /* Tipos de petición: deben coincidir con el enum de src/hieroocr.h. */
+    static final String ACTION_FLOAT = "org.hieroocr.app.FLOTANTE";
     static final int K_DOCUMENT = 0, K_PHOTO = 1, K_MODEL = 2, K_STATUS = 3, K_CAPTURE = 4;
 
     private static HieroActivity self;
@@ -137,6 +138,11 @@ public class HieroActivity extends SDLActivity {
             uri = intent.getData();
         else if (Intent.ACTION_SEND.equals(action))
             uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (ACTION_FLOAT.equals(intent.getAction())) {   /* atajo «Botón flotante» del icono */
+            intent.setAction(Intent.ACTION_MAIN);
+            getWindow().getDecorView().postDelayed(this::beginFloating, 1500);
+            return;
+        }
         final String cap = intent.getStringExtra("captura");   /* foto de la pantalla del botón flotante */
         if (cap != null) {
             intent.removeExtra("captura");

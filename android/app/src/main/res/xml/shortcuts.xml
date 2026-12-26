@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pulsación larga en el icono de HieroOCR: poner el botón flotante directamente. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="flotante"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/atajo_flotante"
+        android:shortcutLongLabel="@string/atajo_flotante_largo">
+        <intent
+            android:action="org.hieroocr.app.FLOTANTE"
+            android:targetPackage="org.hieroocr.app"
+            android:targetClass="org.hieroocr.app.HieroActivity" />
+    </shortcut>
+</shortcuts>
