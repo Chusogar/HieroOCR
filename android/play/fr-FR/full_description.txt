@@ -1,0 +1,37 @@
+HieroOCR reconnaît les hiéroglyphes égyptiens d'une page imprimée, d'une photo ou d'un PDF et les convertit en texte Manuel de Codage (MdC), avec le code Gardiner de chaque signe. Elle s'adresse aux étudiants, aux passionnés et aux chercheurs en égyptien classique.
+
+RECONNAISSANCE
+• Ouvrez une image ou un PDF, ou photographiez la page avec l'appareil photo.
+• Tracez avec « Zone » le texte à lire, ou choisissez la page entière.
+• Reconnaît les lignes et les colonnes, dans les deux sens de lecture, et redresse les pages de travers.
+• Fonctionne surtout avec les livres et les grammaires imprimés. Avec des photos de stèles et de reliefs, elle fonctionne aussi, mais avec moins de précision.
+
+CORRECTION
+• Chaque signe apparaît avec son code et cinq candidats. Les couleurs indiquent la fiabilité de chaque lecture : vert, orange ou rouge.
+• Choisissez un autre candidat, saisissez le code ou cherchez-le dans la liste complète de Gardiner.
+• Supprimez les taches, fusionnez les signes coupés et utilisez « Marquer un signe » pour indiquer un signe entier.
+• L'application apprend de vos corrections.
+• Annuler et Rétablir pour les dernières modifications.
+
+DICTIONNAIRE ET TEXTES
+• Comprend le dictionnaire et le corpus de textes d'OpenGlyph, consultables hors ligne.
+• Bouton flottant : toujours au-dessus des autres applications. Ouvrez-le sur votre lecteur de PDF, touchez-le, entourez les hiéroglyphes du doigt et ils sont cherchés dans le dictionnaire.
+• Liste de Gardiner complète : 4 499 signes, regroupés par sous-groupes, avec filtres de forme et de taille.
+• Entourez des signes du doigt pour voir les mots et les lignes où ils apparaissent.
+• Touchez un mot : sa translittération et sa traduction s'écrivent sur la page, sous les hiéroglyphes.
+• Affiche la lecture de chaque ligne mot à mot et signale les débuts de phrase et les verbes.
+• Les textes du corpus et vos fichiers MdC peuvent s'ouvrir comme une page et se travailler de la même façon.
+
+EXPORTER ET PARTAGER
+• MdC avec translittérations et traductions, compatible avec JSesh.
+• Projets .hieroocr avec tout votre travail.
+• Fiche de lecture en PDF (A4) ou HTML. Chaque ligne a quatre bandes : l'image, la translittération, la traduction de chaque mot et la traduction complète.
+• Chargez des modèles de reconnaissance que vous avez entraînés vous-même (.hmod).
+
+LANGUES
+Interface en français, espagnol, anglais et allemand.
+
+CONFIDENTIALITÉ
+Toute la reconnaissance se fait sur votre appareil. HieroOCR ne collecte ni n'envoie aucune donnée, et n'a ni publicité, ni compte, ni autorisation d'accès à Internet.
+
+Le code source et les versions pour Windows, macOS, Linux et iOS sont sur github.com/Chusogar/HieroOCR.

@@ -1,0 +1,1 @@
+Erkennt ägyptische Hieroglyphen in Fotos und PDFs und wandelt sie in MdC um.

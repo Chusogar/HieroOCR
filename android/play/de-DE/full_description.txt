@@ -1,0 +1,37 @@
+HieroOCR erkennt die ägyptischen Hieroglyphen einer gedruckten Seite, eines Fotos oder eines PDFs und wandelt sie in Manuel-de-Codage-Text (MdC) um, mit dem Gardiner-Code jedes Zeichens. Die App richtet sich an Studierende, Interessierte und Forschende des Mittelägyptischen.
+
+ERKENNUNG
+• Ein Bild oder PDF öffnen oder die Seite mit der Kamera fotografieren.
+• Mit „Bereich“ den zu lesenden Text markieren oder die ganze Seite wählen.
+• Erkennt Zeilen und Spalten in beiden Leserichtungen und begradigt schiefe Seiten.
+• Funktioniert am besten mit gedruckten Büchern und Grammatiken. Mit Fotos von Stelen und Reliefs funktioniert sie auch, aber weniger genau.
+
+KORREKTUR
+• Jedes Zeichen erscheint mit seinem Code und fünf Kandidaten. Die Farben zeigen, wie sicher jede Lesung ist: grün, gelb oder rot.
+• Einen anderen Kandidaten wählen, den Code eingeben oder in der vollständigen Gardiner-Liste suchen.
+• Flecken löschen, zerbrochene Zeichen verbinden und mit „Zeichen markieren“ ein ganzes Zeichen angeben.
+• Die App lernt aus deinen Korrekturen.
+• Rückgängig und Wiederholen für die letzten Änderungen.
+
+WÖRTERBUCH UND TEXTE
+• Enthält das Wörterbuch und das Textkorpus von OpenGlyph, offline nutzbar.
+• Schwebende Schaltfläche: immer über anderen Apps. Über dem PDF-Reader öffnen, antippen, Hieroglyphen mit dem Finger einkreisen – sie werden im Wörterbuch gesucht.
+• Vollständige Gardiner-Liste: 4499 Zeichen, nach Untergruppen geordnet, mit Filtern für Form und Größe.
+• Zeichen mit dem Finger einkreisen und sehen, in welchen Wörtern und Zeilen sie vorkommen.
+• Ein Wort antippen: Transliteration und Übersetzung werden auf die Seite unter die Hieroglyphen geschrieben.
+• Zeigt die Lesung jeder Zeile Wort für Wort und markiert Satzanfänge und Verben.
+• Korpustexte und eigene MdC-Dateien lassen sich als Seite öffnen und genauso bearbeiten.
+
+EXPORTIEREN UND TEILEN
+• MdC mit Transliterationen und Übersetzungen, kompatibel mit JSesh.
+• .hieroocr-Projekte mit deiner ganzen Arbeit.
+• Lese-Arbeitsblatt als PDF (A4) oder HTML. Jede Zeile hat vier Bänder: das Bild, die Transliteration, die Übersetzung jedes Wortes und die vollständige Übersetzung.
+• Selbst trainierte Erkennungsmodelle (.hmod) laden.
+
+SPRACHEN
+Oberfläche auf Deutsch, Englisch, Französisch und Spanisch.
+
+DATENSCHUTZ
+Die gesamte Erkennung läuft auf deinem Gerät. HieroOCR sammelt und sendet keine Daten und hat keine Werbung, keine Konten und keine Internetberechtigung.
+
+Quellcode und Versionen für Windows, macOS, Linux und iOS: github.com/Chusogar/HieroOCR.
